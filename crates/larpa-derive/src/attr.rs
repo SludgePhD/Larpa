@@ -341,6 +341,7 @@ pub fn doc_comment(attrs: &[syn::Attribute]) -> syn::Result<Option<String>> {
     let mut lines = Vec::new();
 
     for attr in attrs {
+        // Only consider `#[key = value]` style attributes.
         let syn::Meta::NameValue(nv) = &attr.meta else {
             continue;
         };
@@ -349,13 +350,12 @@ pub fn doc_comment(attrs: &[syn::Attribute]) -> syn::Result<Option<String>> {
                 && let syn::Lit::Str(s) = &lit.lit
             {
                 lines.push(s.value());
-                continue;
+            } else {
+                return Err(syn::Error::new(
+                    nv.value.span(),
+                    "invalid doc comment (expected string literal)",
+                ));
             }
-            // FIXME: awkward code flow due to `if let` guards being unstable
-            return Err(syn::Error::new(
-                nv.value.span(),
-                "invalid doc comment (expected string literal)",
-            ));
         }
     }
     if lines.is_empty() {
