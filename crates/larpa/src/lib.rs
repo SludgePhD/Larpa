@@ -45,7 +45,7 @@
 //!
 //! ```
 //! use larpa::Command;
-//! use larpa::types::{Verbosity, PrintHelp, PrintVersion};
+//! use larpa::types::{Verbosity, PrintVersion};
 //! use std::path::PathBuf;
 //! use std::num::NonZeroU8;
 //!

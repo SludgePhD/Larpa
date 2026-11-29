@@ -1,7 +1,7 @@
 use std::{
     ffi::OsString,
     fmt,
-    io::{self, IsTerminal, Write, sink, stderr, stdout},
+    io::{self, IsTerminal, Write},
     process,
     str::Utf8Error,
 };
@@ -32,9 +32,9 @@ impl Error {
     pub fn report_and_exit(&self) -> ! {
         let mut reporter = self.reporter();
         if self.is_fatal() {
-            reporter = reporter.output(stderr());
+            reporter = reporter.stderr();
         } else {
-            reporter = reporter.output(stdout());
+            reporter = reporter.stdout();
         };
         reporter.report_and_exit()
     }
@@ -45,7 +45,7 @@ impl Error {
             error: self,
             color: self.context.color(),
             wrap_width: DEFAULT_LINE_WIDTH,
-            writer: Writer::io(sink()),
+            writer: Writer::null(),
         }
     }
 
@@ -166,7 +166,7 @@ pub enum ErrorKind {
     /// the *name* of an argument instead its value.
     ValueParseError {
         arg: usize,
-        error: Box<dyn std::error::Error>,
+        error: String,
     },
     /// Argument doesn't take a value, but `--arg=...` was passed.
     UnexpectedArgValue(usize),
@@ -295,6 +295,22 @@ impl<'a> Reporter<'a> {
     pub fn raw_output<W: io::Write + 'a>(self, w: W) -> Self {
         Self {
             writer: Writer::io(w),
+            ..self
+        }
+    }
+
+    /// Writes output to stdout.
+    pub(crate) fn stdout(self) -> Self {
+        Self {
+            writer: Writer::stdout(),
+            ..self
+        }
+    }
+
+    /// Writes output to stderr.
+    pub(crate) fn stderr(self) -> Self {
+        Self {
+            writer: Writer::stderr(),
             ..self
         }
     }

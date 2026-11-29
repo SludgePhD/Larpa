@@ -53,8 +53,40 @@ impl<F: fmt::Write> io::Write for FmtAdapter<F> {
 
 pub const DEFAULT_LINE_WIDTH: usize = 100;
 
+/// The destination a [`Writer`] writes to.
+///
+/// This is an enum instead of a `Box<dyn Write>` so that the common stdout/stderr destinations
+/// don't force the entire `io::Write` vtable (including the vectored methods) to be monomorphized
+/// for the stdio types.
+enum Sink<'a> {
+    Stdout(io::Stdout),
+    Stderr(io::Stderr),
+    Null,
+    Boxed(Box<dyn Write + 'a>),
+}
+
+impl Write for Sink<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self {
+            Sink::Stdout(w) => w.write(buf),
+            Sink::Stderr(w) => w.write(buf),
+            Sink::Null => Ok(buf.len()),
+            Sink::Boxed(w) => w.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Sink::Stdout(w) => w.flush(),
+            Sink::Stderr(w) => w.flush(),
+            Sink::Null => Ok(()),
+            Sink::Boxed(w) => w.flush(),
+        }
+    }
+}
+
 pub struct Writer<'a> {
-    out: Box<dyn Write + 'a>,
+    out: Sink<'a>,
     enable_color: bool,
     max_line_width: usize,
     /// Paragraph buffer.
@@ -85,6 +117,25 @@ impl<'a> Writer<'a> {
         Self::new(fd, colors)
     }
 
+    /// Creates a [`Writer`] that writes to stdout.
+    pub(crate) fn stdout() -> Self {
+        let out = io::stdout();
+        let colors = enable_color(&out);
+        Self::with_sink(Sink::Stdout(out), colors)
+    }
+
+    /// Creates a [`Writer`] that writes to stderr.
+    pub(crate) fn stderr() -> Self {
+        let out = io::stderr();
+        let colors = enable_color(&out);
+        Self::with_sink(Sink::Stderr(out), colors)
+    }
+
+    /// Creates a [`Writer`] that discards all output.
+    pub(crate) fn null() -> Self {
+        Self::with_sink(Sink::Null, false)
+    }
+
     /// Creates a [`Writer`] that writes to an [`io::Write`] implementor that does *not* refer to a
     /// terminal.
     ///
@@ -94,8 +145,12 @@ impl<'a> Writer<'a> {
     }
 
     fn new(out: impl Write + 'a, enable_color: bool) -> Self {
+        Self::with_sink(Sink::Boxed(Box::new(out)), enable_color)
+    }
+
+    fn with_sink(out: Sink<'a>, enable_color: bool) -> Self {
         Self {
-            out: Box::new(out),
+            out,
             enable_color,
             max_line_width: DEFAULT_LINE_WIDTH,
             paragraph: Vec::new(),

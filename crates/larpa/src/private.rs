@@ -7,7 +7,7 @@ pub mod discover;
 mod snap;
 pub mod version;
 
-use crate::value::BoxedError;
+use crate::value::ValueError;
 
 use std::ffi::OsString;
 
@@ -100,7 +100,7 @@ pub trait ContextExt {
     fn err_unknown_subcommand(&self, cmd: &OsStr) -> Error {
         self.err(ErrorKind::UnknownSubcommand(cmd.to_os_string()))
     }
-    fn err_value(&self, e: BoxedError, argidx: usize) -> Error {
+    fn err_value(&self, e: ValueError, argidx: usize) -> Error {
         self.err(ErrorKind::ValueParseError {
             error: e,
             arg: argidx,

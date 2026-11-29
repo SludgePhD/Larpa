@@ -7,20 +7,19 @@ TryFrom<&OsStr> (covers lossless conversion to `PathBuf`/`OsString`)
 TryFrom<&str>   (covers `Box<str>`, `(A)Rc<str>`, `Vec<u8>`(?))
 FromStr
 
-All user error types must implement `Into<Box<dyn Error>>`.
+All user error types must implement `Display`.
 
 */
 
-use std::{ffi::OsStr, marker::PhantomData, str::FromStr};
+use std::{ffi::OsStr, fmt, marker::PhantomData, str::FromStr};
 
 use crate::private::Context;
 
-// FIXME: should this be `Send + Sync` too?
-pub type BoxedError = Box<dyn std::error::Error + 'static>;
+pub type ValueError = String;
 
 pub trait ArgValue: Sized {
     const CHOICES: &[&str] = &[];
-    type Error: Into<BoxedError>;
+    type Error: fmt::Display;
     fn parse(s: &OsStr, cx: &Context) -> Result<Self, Self::Error>;
 }
 
@@ -40,68 +39,68 @@ impl<'a, T> Converter<'a, T> {
 }
 
 pub trait ViaArgValue<T> {
-    fn convert(self, s: &OsStr) -> Result<T, BoxedError>;
+    fn convert(self, s: &OsStr) -> Result<T, ValueError>;
 }
 pub trait ViaTryFromOsStr<T> {
-    fn convert(self, s: &OsStr) -> Result<T, BoxedError>;
+    fn convert(self, s: &OsStr) -> Result<T, ValueError>;
 }
 pub trait ViaTryFromStr<T> {
-    fn convert(self, s: &OsStr) -> Result<T, BoxedError>;
+    fn convert(self, s: &OsStr) -> Result<T, ValueError>;
 }
 pub trait ViaFromStr<T> {
-    fn convert(self, s: &OsStr) -> Result<T, BoxedError>;
+    fn convert(self, s: &OsStr) -> Result<T, ValueError>;
 }
 
 // ArgValue
 impl<T> ViaArgValue<T> for &&&&Converter<'_, T>
 where
-    T: ArgValue<Error: Into<BoxedError>>,
+    T: ArgValue<Error: fmt::Display>,
 {
-    fn convert(self, s: &OsStr) -> Result<T, BoxedError> {
+    fn convert(self, s: &OsStr) -> Result<T, ValueError> {
         hit!(via_arg_value);
-        T::parse(s, self.cx).map_err(Into::into)
+        T::parse(s, self.cx).map_err(|e| e.to_string())
     }
 }
 
 // TryFrom<&OsStr>
 impl<T> ViaTryFromOsStr<T> for &&&Converter<'_, T>
 where
-    T: for<'a> TryFrom<&'a OsStr, Error: Into<BoxedError>>,
+    T: for<'a> TryFrom<&'a OsStr, Error: fmt::Display>,
 {
-    fn convert(self, s: &OsStr) -> Result<T, BoxedError> {
+    fn convert(self, s: &OsStr) -> Result<T, ValueError> {
         hit!(via_try_from_osstr);
-        T::try_from(s).map_err(Into::into)
+        T::try_from(s).map_err(|e| e.to_string())
     }
 }
 
 // TryFrom<&str>
 impl<T> ViaTryFromStr<T> for &&Converter<'_, T>
 where
-    T: for<'a> TryFrom<&'a str, Error: Into<BoxedError>>,
+    T: for<'a> TryFrom<&'a str, Error: fmt::Display>,
 {
-    fn convert(self, s: &OsStr) -> Result<T, BoxedError> {
+    fn convert(self, s: &OsStr) -> Result<T, ValueError> {
         hit!(via_try_from_str);
-        let s = str::from_utf8(s.as_encoded_bytes())?;
-        T::try_from(s).map_err(Into::into)
+        let s = str::from_utf8(s.as_encoded_bytes()).map_err(|e| e.to_string())?;
+        T::try_from(s).map_err(|e| e.to_string())
     }
 }
 
 // FromStr
 impl<T> ViaFromStr<T> for &Converter<'_, T>
 where
-    T: FromStr<Err: Into<BoxedError>>,
+    T: FromStr<Err: fmt::Display>,
 {
-    fn convert(self, s: &OsStr) -> Result<T, BoxedError> {
+    fn convert(self, s: &OsStr) -> Result<T, ValueError> {
         hit!(via_from_str);
-        let s = str::from_utf8(s.as_encoded_bytes())?;
-        T::from_str(s).map_err(Into::into)
+        let s = str::from_utf8(s.as_encoded_bytes()).map_err(|e| e.to_string())?;
+        T::from_str(s).map_err(|e| e.to_string())
     }
 }
 
 impl<T> Converter<'_, T> {
     // This fallback method exists for diagnostic purposes only. It is called when none of the
     // specialization traits above apply, and uses `#[on_unimplemented]` to provide better diagnostics.
-    pub fn convert(self, _: &OsStr) -> Result<T, BoxedError>
+    pub fn convert(self, _: &OsStr) -> Result<T, ValueError>
     where
         T: NoArgValue,
     {
@@ -112,7 +111,7 @@ impl<T> Converter<'_, T> {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be used as an argument value",
     note = "argument value types must implement `TryFrom<&OsStr>`, `TryFrom<&str>`, or `FromStr` \
-        (and the error type must be convertible to `Box<dyn Error>`)"
+        (and the error type must implement `Display`)"
 )]
 pub trait NoArgValue {}
 
