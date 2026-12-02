@@ -7,8 +7,6 @@ pub mod discover;
 mod snap;
 pub mod version;
 
-use crate::value::ValueError;
-
 use std::ffi::OsString;
 
 use crate::desc::{ArgumentName, DiscoveredSubcommand};
@@ -16,8 +14,10 @@ use crate::desc::{ArgumentName, DiscoveredSubcommand};
 pub use crate::desc::CommandDesc;
 pub use crate::error::ErrorKind;
 pub use crate::flag::{Flag, FlagInternal, InvertibleFlag};
-pub use crate::parser::{ParseState, RawArg};
+pub use crate::parser::parse_command_args;
+pub use crate::raw_parser::{ParseState, RawArg};
 pub use crate::value::Converter;
+use crate::value::ValueError;
 pub use crate::{
     Command, Context, Error,
     desc::{ArgumentDesc, SubcommandDesc},
@@ -42,28 +42,41 @@ pub mod prelude {
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// Methods on [`Context`] that are used by macro-generated code.
+///
+/// Everything that is only needed by the parser itself lives as an inherent (crate-private)
+/// method on [`Context`] instead.
 pub trait ContextExt {
-    fn for_subcommand(&self, invoked_name: &str, desc: CommandDesc) -> Context;
-    fn err(&self, kind: ErrorKind) -> Error;
-    fn chunks(&self) -> &[OsString];
-    fn version_requested(&self) -> bool;
-    fn help_requested(&self) -> bool;
+    fn for_subcommand(&self, invoked_name: &OsStr, desc: CommandDesc) -> Context;
+    fn next(&self, p: &mut ParseState) -> Result<RawArg<'_>>;
+    fn drain(&self, cmd: &OsStr, p: &mut ParseState) -> Vec<OsString>;
+    fn err_missing_subcommand(&self) -> Error;
+    fn err_missing_arg(&self, index: usize) -> Error;
+    fn err_unknown_subcommand(&self, cmd: &OsStr) -> Error;
+    fn err_duplicate(&self, argidx: usize) -> Error;
+    fn err_value(&self, e: ValueError, argidx: usize) -> Error;
+}
 
-    fn value(&self, p: &mut ParseState, argidx: usize) -> Result<&OsStr> {
-        match p.peek_value(self.chunks()) {
-            Some((val, state)) => {
-                *p = state;
-                Ok(val)
-            }
-            None => Err(self.err(ErrorKind::MissingArgValue(argidx))),
+impl ContextExt for Context {
+    #[inline]
+    fn for_subcommand(&self, invoked_name: &OsStr, desc: CommandDesc) -> Context {
+        let command_chain = OsString::from_iter([
+            self.command_chain.as_os_str(),
+            OsStr::new(" "),
+            invoked_name,
+        ]);
+        Context {
+            chunks: self.chunks.clone(),
+            command_chain,
+            desc,
+            root_desc: self.root_desc.clone(),
+            color: self.color.clone(),
+            verbosity: self.verbosity.clone(),
+            version_requested: self.version_requested.clone(),
+            help_requested: self.help_requested.clone(),
         }
     }
-    fn no_value(&self, p: &ParseState, argidx: usize) -> Result<()> {
-        if p.after_eq() {
-            return Err(self.err(ErrorKind::UnexpectedArgValue(argidx)));
-        }
-        Ok(())
-    }
+
+    #[inline]
     fn next(&self, p: &mut ParseState) -> Result<RawArg<'_>> {
         match p.peek_next(self.chunks()) {
             Ok((arg, state)) => {
@@ -73,12 +86,8 @@ pub trait ContextExt {
             Err(e) => Err(self.err(e)),
         }
     }
-    fn peek_next(&self, p: &ParseState) -> Result<RawArg<'_>> {
-        match p.peek_next(self.chunks()) {
-            Ok((arg, _)) => Ok(arg),
-            Err(e) => Err(self.err(e)),
-        }
-    }
+
+    #[inline]
     fn drain(&self, cmd: &OsStr, p: &mut ParseState) -> Vec<OsString> {
         let chunks = &self.chunks()[p.chunk_index()..];
         let mut out = Vec::with_capacity(chunks.len() + 1);
@@ -86,87 +95,31 @@ pub trait ContextExt {
         out.extend_from_slice(chunks);
         out
     }
+
+    #[inline]
     fn err_missing_subcommand(&self) -> Error {
         self.err(ErrorKind::MissingSubcommand)
     }
-    fn err_unexpected(&self, arg: RawArg<'_>) -> Error {
-        self.err(ErrorKind::UnexpectedArg {
-            arg: arg.to_string(),
-        })
-    }
+
+    #[inline]
     fn err_missing_arg(&self, index: usize) -> Error {
         self.err(ErrorKind::MissingArg(index))
     }
+
+    #[inline]
     fn err_unknown_subcommand(&self, cmd: &OsStr) -> Error {
         self.err(ErrorKind::UnknownSubcommand(cmd.to_os_string()))
     }
+
+    fn err_duplicate(&self, argidx: usize) -> Error {
+        self.err(ErrorKind::DuplicateArg(argidx))
+    }
+
     fn err_value(&self, e: ValueError, argidx: usize) -> Error {
         self.err(ErrorKind::ValueParseError {
-            error: e,
             arg: argidx,
+            error: e,
         })
-    }
-    fn version_or_help_request(&self) -> Result<()> {
-        if self.version_requested() {
-            return Err(self.err(ErrorKind::VersionRequested));
-        }
-        if self.help_requested() {
-            return Err(self.err(ErrorKind::HelpRequested));
-        }
-
-        Ok(())
-    }
-    fn try_insert<S: Slot<T>, T>(&self, slot: &mut S, value: T, arg: usize) -> Result<()> {
-        if slot.try_insert(value).is_none() {
-            return Err(self.err(ErrorKind::DuplicateArg(arg)));
-        }
-
-        Ok(())
-    }
-}
-
-impl ContextExt for Context {
-    fn for_subcommand(&self, invoked_name: &str, desc: CommandDesc) -> Context {
-        self.for_subcommand_impl(invoked_name, desc)
-    }
-
-    fn err(&self, kind: ErrorKind) -> Error {
-        Error {
-            kind,
-            context: self.clone(),
-        }
-    }
-
-    fn chunks(&self) -> &[OsString] {
-        &self.chunks
-    }
-
-    fn version_requested(&self) -> bool {
-        self.version_requested.get()
-    }
-
-    fn help_requested(&self) -> bool {
-        self.help_requested.get()
-    }
-}
-
-pub trait Slot<T> {
-    fn try_insert(&mut self, value: T) -> Option<()>;
-}
-impl<T> Slot<T> for Option<T> {
-    fn try_insert(&mut self, value: T) -> Option<()> {
-        if self.is_some() {
-            return None;
-        }
-
-        *self = Some(value);
-        Some(())
-    }
-}
-impl<T> Slot<T> for Vec<T> {
-    fn try_insert(&mut self, value: T) -> Option<()> {
-        self.push(value);
-        Some(())
     }
 }
 
@@ -185,6 +138,19 @@ pub trait Subcommands: Sized {
     fn dispatch(cmd: &OsStr, cx: &Context, p: &mut ParseState) -> Result<Self>;
 }
 
+/// Looks up a subcommand by name.
+#[inline(never)]
+pub fn find_subcommand(desc: &SubcommandEnumDesc, cmd: &OsStr) -> Option<(usize, CommandDesc)> {
+    let bytes = cmd.as_encoded_bytes();
+    for (idx, subcommand) in desc.subcommands.iter().enumerate() {
+        if subcommand.canonical_name().as_bytes() == bytes {
+            let subcommand_desc = subcommand.0.clone();
+            return Some((idx, subcommand_desc));
+        }
+    }
+    None
+}
+
 #[derive(Debug, Clone)]
 pub struct CommandDescImpl(pub &'static CommandDescInner);
 
@@ -199,6 +165,11 @@ pub struct CommandDescInner {
     pub repository: Option<&'static str>,
     pub version_formatter: fn(&Context) -> String,
     pub args: &'static [ArgumentDesc],
+    /// Number of leading arguments in [`Self::args`] that correspond to real fields.
+    ///
+    /// Any arguments after this prefix are synthetic (auto-generated by the derive);
+    /// the parser handles those directly instead of calling the generated setter.
+    pub real_arg_count: u32,
     pub subcommand_optional: bool,
     pub subcommands: Option<&'static SubcommandEnumDesc>,
 }
@@ -217,6 +188,15 @@ pub struct ArgumentDescImpl {
     pub custom_default: Option<&'static str>,
     pub optional: bool,
     pub repeating: bool,
+    pub source: ArgSource,
+}
+
+#[derive(Debug)]
+pub enum ArgSource {
+    /// "Real" user-defined argument.
+    User,
+    /// Automatically generated `--help` argument.
+    AutoHelp,
 }
 
 #[derive(Debug)]

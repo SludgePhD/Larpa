@@ -21,6 +21,7 @@ fn check_err<C: Command>(args: impl IntoIterator<Item: Into<OsString>>, expect: 
             let color = if e.context.color() != Color::Auto {
                 e.context.color()
             } else {
+                // In tests, `auto` means `always`, to make them independent of any env vars
                 Color::Always
             };
             e.reporter().color(color).raw_output(&mut out).report().ok();

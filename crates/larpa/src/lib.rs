@@ -200,6 +200,7 @@ mod flag;
 mod generate;
 mod markup;
 mod parser;
+mod raw_parser;
 mod text;
 pub mod types;
 mod value;
@@ -225,8 +226,9 @@ pub use generate::usage::Usage;
 
 use crate::{
     desc::CommandDesc,
-    parser::ParseState,
+    error::ErrorKind,
     private::Result,
+    raw_parser::{ParseState, RawArg},
     types::{Color, Verbosity},
 };
 
@@ -322,7 +324,7 @@ pub struct Context {
 }
 
 impl Context {
-    pub(crate) fn new(chunks: Rc<[OsString]>, invocation: OsString, desc: CommandDesc) -> Self {
+    fn new(chunks: Rc<[OsString]>, invocation: OsString, desc: CommandDesc) -> Self {
         Self {
             chunks,
             command_chain: invocation,
@@ -336,7 +338,7 @@ impl Context {
     }
 
     #[cfg(test)]
-    pub(crate) fn dummy() -> Self {
+    fn dummy() -> Self {
         use crate::private::{CommandDescImpl, CommandDescInner};
 
         Self::new(
@@ -352,29 +354,11 @@ impl Context {
                 repository: None,
                 version_formatter: private::version::default_formatter,
                 args: &[],
+                real_arg_count: 0,
                 subcommand_optional: false,
                 subcommands: None,
             })),
         )
-    }
-
-    /// Creates a derived context for a subcommand.
-    pub(crate) fn for_subcommand_impl(&self, invoked_name: &str, desc: CommandDesc) -> Context {
-        let command_chain = OsString::from_iter([
-            self.command_chain.as_os_str(),
-            OsStr::new(" "),
-            OsStr::new(invoked_name),
-        ]);
-        Context {
-            chunks: self.chunks.clone(),
-            command_chain,
-            desc,
-            root_desc: self.root_desc.clone(),
-            color: self.color.clone(),
-            verbosity: self.verbosity.clone(),
-            version_requested: self.version_requested.clone(),
-            help_requested: self.help_requested.clone(),
-        }
     }
 
     /// Returns the current [`Color`] preference.
@@ -402,5 +386,70 @@ impl Context {
     #[inline]
     pub fn command_desc(&self) -> &CommandDesc {
         &self.desc
+    }
+
+    /// Creates an [`Error`] carrying this parsing context.
+    #[inline]
+    fn err(&self, kind: ErrorKind) -> Error {
+        Error {
+            kind,
+            context: self.clone(),
+        }
+    }
+
+    fn chunks(&self) -> &[OsString] {
+        &self.chunks
+    }
+
+    fn version_requested(&self) -> bool {
+        self.version_requested.get()
+    }
+
+    fn help_requested(&self) -> bool {
+        self.help_requested.get()
+    }
+
+    fn value(&self, p: &mut ParseState, argidx: usize) -> Result<&OsStr> {
+        match p.peek_value(self.chunks()) {
+            Some((val, state)) => {
+                *p = state;
+                Ok(val)
+            }
+            None => Err(self.err(ErrorKind::MissingArgValue(argidx))),
+        }
+    }
+
+    fn no_value(&self, p: &ParseState, argidx: usize) -> Result<()> {
+        if p.after_eq() {
+            return Err(self.err(ErrorKind::UnexpectedArgValue(argidx)));
+        }
+        Ok(())
+    }
+
+    fn next(&self, p: &mut ParseState) -> Result<RawArg<'_>> {
+        match p.peek_next(self.chunks()) {
+            Ok((arg, state)) => {
+                *p = state;
+                Ok(arg)
+            }
+            Err(e) => Err(self.err(e)),
+        }
+    }
+
+    fn err_unexpected(&self, arg: RawArg<'_>) -> Error {
+        self.err(ErrorKind::UnexpectedArg {
+            arg: arg.to_string(),
+        })
+    }
+
+    fn version_or_help_request(&self) -> Result<()> {
+        if self.version_requested() {
+            return Err(self.err(ErrorKind::VersionRequested));
+        }
+        if self.help_requested() {
+            return Err(self.err(ErrorKind::HelpRequested));
+        }
+
+        Ok(())
     }
 }

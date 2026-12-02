@@ -181,7 +181,7 @@ impl Input {
             if auto_help
                 && variant
                     .args
-                    .all_args
+                    .user_args
                     .iter()
                     .all(|arg| arg.long() != Some("help"))
             {
@@ -193,6 +193,7 @@ impl Input {
                             #krate::types::PrintHelp
                         })
                         .unwrap(),
+                        ArgSource::AutoHelp,
                     )
                 });
             }
@@ -359,7 +360,8 @@ fn variant_name_to_subcommand_name(name: &str) -> String {
 
 #[derive(Default)]
 pub struct Args {
-    pub all_args: Vec<Arg>,
+    /// The non-synthetic arguments, which all have a corresponding field in the struct.
+    pub user_args: Vec<Arg>,
     /// Synthetic arguments that do not correspond to a field in the struct/variant.
     pub synth_args: Vec<Arg>,
     pub subcommand: Option<SubcommandField>,
@@ -389,10 +391,16 @@ pub struct Arg {
     pub kind: ArgKind,
     pub required: bool,
     pub repeating: bool,
+    pub source: ArgSource,
+}
+#[derive(Clone)]
+pub enum ArgSource {
+    User,
+    AutoHelp,
 }
 
 impl Arg {
-    fn synth(long: &str, ty: syn::Type) -> Self {
+    fn synth(long: &str, ty: syn::Type, source: ArgSource) -> Self {
         Self {
             description: None,
             field_name: syn::Ident::new(&format!("__{long}"), Span::call_site()),
@@ -408,6 +416,7 @@ impl Arg {
             },
             required: false,
             repeating: false,
+            source,
         }
     }
 
@@ -415,13 +424,6 @@ impl Arg {
         match &self.kind {
             ArgKind::Positional => false,
             ArgKind::Named { is_flag, .. } => *is_flag,
-        }
-    }
-
-    pub fn is_positional(&self) -> bool {
-        match &self.kind {
-            ArgKind::Positional => true,
-            ArgKind::Named { .. } => false,
         }
     }
 
@@ -621,10 +623,17 @@ impl Args {
                     "`inverse_of` must refer to a field with `#[larpa(flag)]`",
                 ));
             }
+
+            if inverse_of.inverse_of.is_some() {
+                return Err(syn::Error::new(
+                    inv_of.span(),
+                    "`inverse_of` cannot refer to a field that itself uses `inverse_of`",
+                ));
+            }
         }
 
         Ok(Self {
-            all_args,
+            user_args: all_args,
             synth_args: Vec::new(),
             subcommand,
         })
@@ -806,6 +815,7 @@ impl Field {
             inverse_of,
             kind: arg_kind,
             repeating,
+            source: ArgSource::User,
         }))
     }
 }
@@ -1159,6 +1169,20 @@ mod tests {
                 inv: (),
             },
             expect!["`inverse_of` must refer to a field with `#[larpa(flag)]`"],
+        );
+
+        assert_error(
+            quote! {
+                #[larpa(flag, name = "-f")]
+                flg: u8,
+
+                #[larpa(flag, name = "-i", inverse_of = "flg")]
+                inv: (),
+
+                #[larpa(flag, name = "-j", inverse_of = "inv")]
+                inv2: (),
+            },
+            expect!["`inverse_of` cannot refer to a field that itself uses `inverse_of`"],
         );
     }
 

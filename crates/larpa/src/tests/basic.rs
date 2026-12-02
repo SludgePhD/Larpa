@@ -15,6 +15,9 @@ fn empty() {
     // Passes an empty argument to the program. This should fail, since it is parsed as a positional
     // argument, but none are expected.
     assert_eq!(MyCmd::from_iter(["my-cmd"]), MyCmd {});
+    assert_eq!(MyCmd::DESC.0.0.real_arg_count, 0);
+    assert_eq!(MyCmd::DESC.args().len(), 1);
+    assert_eq!(MyCmd::DESC.args()[0].long(), Some("help"));
     check_err::<MyCmd>(
         ["my-cmd", ""],
         expect![[r#"

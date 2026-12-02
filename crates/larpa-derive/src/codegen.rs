@@ -4,7 +4,10 @@ use syn::spanned::Spanned;
 
 use crate::{
     Context, Input, Metadata,
-    input::{Arg, DefaultValue, DiscoveryFn, SubcommandField, Variant, VariantKind, WrapperType},
+    input::{
+        Arg, ArgSource, DefaultValue, DiscoveryFn, SubcommandField, Variant, VariantKind,
+        WrapperType,
+    },
     respan::Respan,
 };
 
@@ -17,7 +20,6 @@ pub struct Codegen<'a> {
     private: TokenStream2,
     none: TokenStream2,
     some: TokenStream2,
-    unit_test: TokenStream2,
 }
 
 impl<'a> Codegen<'a> {
@@ -35,7 +37,6 @@ impl<'a> Codegen<'a> {
             private: quote!(#krate::private),
             none: quote!(::core::option::Option::None),
             some: quote!(::core::option::Option::Some),
-            unit_test: TokenStream2::new(),
         }
     }
 
@@ -54,256 +55,59 @@ impl<'a> Codegen<'a> {
         let private = &self.private;
         let ident = &self.input.ident;
 
-        // The actual parser (one per variant, in case of `enum`s).
-        // Consumes args from the raw argument parser.
-        let variant_parsers = self.input.variants.iter().map(|v| {
-            // List of variant fields that we want to "fake use" so the `dead_code` lint doesn't trigger on them.
-            let mut alive_fields = Vec::new();
+        let mut unit_test = TokenStream2::new();
 
-            match &v.kind {
-                VariantKind::Wrapped(ty) => {
-                    // `Variant(Subcommand)` forwards to the inner type's implementation.
-                    let variant = &v.ident;
-                    return quote! {
-                        #private::Ok(#ident::#variant(<#ty as #private::CommandInternal>::parse(__cx, __p)?))
-                    };
-                },
-                VariantKind::Fallback { .. } => unreachable!(),
-                VariantKind::Command => {},
-            }
-
-            let field_decls = v.args.all_args.iter().chain(v.args.synth_args.iter()).map(|arg| {
-                let inner_ty = &arg.inner_type;
-                let ty = match arg.wrapper_type {
-                    Some(WrapperType::Vec) => quote!( Vec<#inner_ty> ),
-                    _ => {
-                        if arg.is_flag() {
-                            quote!( #inner_ty )
-                        } else {
-                            quote!( Option<#inner_ty> )
-                        }
-                    }
-                };
-
-                let name = &arg.field_name;
-                quote! {
-                    let mut #name: #ty = ::core::default::Default::default();
-                }
-            }).chain(v.args.subcommand.as_ref().map(|cmd| {
-                let name = &cmd.ident;
-                let ty = &cmd.cmd_type;
-                quote! {
-                    let mut #name: Option<#ty> = ::core::option::Option::None;
-                }
-            }));
-            let mut positional = 0;
-            let mut match_args = v.args.all_args.iter().chain(v.args.synth_args.iter()).enumerate().map(|(argidx, arg)| {
-                let field = &arg.field_name;
-                let ty = &arg.inner_type;
-                let processor = if arg.is_flag() {
-                    match &arg.inverse_of {
-                        Some(field) => {
-                            // A field that uses `inverse_of` has type `()` and is normally never
-                            // used by the program after parsing, so we inject a fake use of the
-                            // field to silence the dead code warning.
-                            alive_fields.push(field.clone());
-
-                            let target = v.args.all_args.iter().find(|arg| arg.field_name == *field).unwrap();
-                            let ty = &target.inner_type;
-                            quote!( <#ty as #private::InvertibleFlag>::unset(&mut #field, __cx) )
-                        }
-                        None => quote!( <#ty as #private::FlagInternal>::set(&mut #field, __cx) ),
-                    }
-                } else {
-                    quote! {{
-                        let __value = (&&&&#private::Converter::<#ty>::new(__cx))
-                            .convert(__raw)
-                            .map_err(|e| __cx.err_value(e, #argidx))?;
-                        __cx.try_insert(&mut #field, __value, #argidx)?;
-                    }}.respan(ty.span()) // points trait errors to the field type
-                };
-
-                let mut matcher = TokenStream2::new();
-                if let Some(long) = arg.long() {
-                    matcher.extend(quote!(| #private::RawArg::Long(#long)));
-                }
-                if let Some(short) = arg.short() {
-                    matcher.extend(quote!(| #private::RawArg::Short(#short)));
-                }
-                if arg.is_positional() {
-                    let cmp = if arg.repeating {
-                        quote!(>=)
-                    } else {
-                        quote!(==)
-                    };
-                    matcher.extend(
-                        quote!(| #private::RawArg::Value(__raw) if __positional_idx #cmp #positional),
-                    );
-                    positional += 1;
-                    quote! {
-                        #matcher => {
-                            __positional_idx += 1;
-                            #processor
-                        },
-                    }
-                } else {
-                    let fetch_value = if arg.is_flag() {
-                        quote!(__cx.no_value(__p, #argidx)?;)
-                    } else {
-                        quote!(let __raw = __cx.value(__p, #argidx)?;)
-                    };
-                    quote! {
-                        #matcher => {
-                            #fetch_value
-                            #processor
-                        },
-                    }
-                }
-            }).collect::<Vec<_>>();
-
-            if let Some(cmd) = &v.args.subcommand {
-                let field = &cmd.ident;
-                let ty = &cmd.cmd_type;
-                match_args.push(quote! {
-                    #private::RawArg::Value(__cmd) if __positional_idx >= #positional => {
-                        #field = #private::Some(<#ty as #private::Subcommands>::dispatch(__cmd, __cx, __p)?);
-                        break;
-                    }
-                });
-            }
-
-            let variant = &v.ident;
-            let varname = if self.input.is_enum {
-                quote!(#ident::#variant)
-            } else {
-                quote!(#ident)
-            };
-            let finalize = {
-                let fields = v.args.all_args.iter().enumerate().map(|(arg_idx, arg)| {
-                    let name = &arg.field_name;
-                    let ty = &arg.inner_type;
-
-                    if arg.required {
-                        // If the argument is mandatory, but its intermediate value is `None`, raise an
-                        // error.
-                        if arg.wrapper_type == Some(WrapperType::Vec) {
-                            quote! {
-                                #name: if #name.is_empty() {
-                                    return #private::Err(__cx.err_missing_arg(#arg_idx));
-                                } else {
-                                    #name
-                                }
-                            }
-                        } else {
-                            quote!( #name: #name.ok_or(__cx.err_missing_arg(#arg_idx))? )
-                        }
-                    } else if let Some(dfl) = &arg.default {
-                        match dfl {
-                            DefaultValue::Default => {
-                                quote!( #name: #name.unwrap_or_else(#private::Default::default) )
-                            },
-                            DefaultValue::String(s) => {
-                                // The specified string is a string literal and not parsed as an expression.
-                                // This is to allow inclusion of the non-standard default value in generated
-                                // `--help` output.
-
-                                // Emit a unit test that ensures the specified string parses into the target type.
-                                self.unit_test.extend(quote! {
-                                    <#ty as #private::FromStr>::from_str(#s).unwrap();
-                                });
-
-                                quote! {
-                                    #name: #name.unwrap_or_else(|| <#ty as #private::FromStr>::from_str(#s).unwrap())
-                                }
-                            },
-                        }
-                    } else {
-                        quote!( #name )
-                    }
-                }).chain(v.args.subcommand.as_ref().map(|cmd| {
-                    let name = &cmd.ident;
-                    if cmd.is_optional {
-                        quote!( #name )
-                    } else {
-                        quote!( #name: #name.ok_or(__cx.err_missing_subcommand())? )
-                    }
-                }));
-                quote! {
-                    __cx.version_or_help_request()?;
-
-                    let __out = #varname {
-                        #(#fields),*
-                    };
-
-                    // Mark all fields as used.
-                    if let #varname { #(#alive_fields,)* .. } = &__out {
-                        #(let _ = #alive_fields;)*
-                    }
-
-                    #private::Ok(__out)
-                }
-            };
-
-            quote! {
-                let mut __positional_idx = 0;
-                #(#field_decls)*
-
-                loop {
-                    match __cx.next(__p)? {
-                        #(#match_args)*
-                        #private::RawArg::Eof => break,
-                        unexpected => return #private::Err(__cx.err_unexpected(unexpected)),
-                    }
-                }
-
-                #finalize
-            }
-        }).collect::<Vec<_>>();
+        // The actual parser body (one per variant, in case of `enum`s).
+        let variant_bodies = self
+            .input
+            .variants
+            .iter()
+            .map(|v| self.build_variant_body(v, &mut unit_test))
+            .collect::<Vec<_>>();
 
         let mut subcommand_impl = TokenStream2::new();
-        let dispatch = if self.input.is_enum {
-            let subcommand_names = self.input.variants.iter().map(|v| {
-                let s = syn::LitStr::new(&v.subcommand_name, v.ident.span());
-                quote!(#s)
+        let parse_body = if self.input.is_enum {
+            let arms = variant_bodies.iter().enumerate().map(|(idx, body)| {
+                let idx = syn::LitInt::new(&idx.to_string(), ident.span());
+                quote! {
+                    #idx => {
+                        #body
+                    },
+                }
             });
-            let subcommand_names_bytestr = self.input.variants.iter().map(|v| {
-                let name = syn::LitByteStr::new(v.subcommand_name.as_bytes(), v.ident.span());
-                quote!( #name )
-            });
-            let variant_desc = self
-                .input
-                .variants
-                .iter()
-                .map(|v| self.build_subcommand_desc(v))
-                .collect::<Vec<_>>();
 
-            let wildcard = match &self.input.fallback_variant {
+            let fallback = match &self.input.fallback_variant {
                 Some(var) => {
                     let name = &var.name;
-                    quote!(_ => #private::Ok(Self::#name(__cx.drain(__cmd, __p))))
+                    quote! {
+                        #private::Ok(#ident::#name(__cx.drain(__cmd, __p)))
+                    }
                 }
-                None => quote!(_ => #private::Err(__cx.err_unknown_subcommand(__cmd))),
+                None => quote!(#private::Err(__cx.err_unknown_subcommand(__cmd))),
             };
 
-            let desc = self.build_enum_desc();
+            let enum_desc = self.build_enum_desc();
             subcommand_impl = quote! {
                 impl #private::Subcommands for #ident {
-                    const ENUM_DESC: #private::SubcommandEnumDesc = #desc;
+                    const ENUM_DESC: #private::SubcommandEnumDesc = #enum_desc;
 
                     fn dispatch(
                         __cmd: &#private::OsStr,
                         __cx: &#private::Context,
                         __p: &mut #private::ParseState,
                     ) -> #private::Result<Self> {
-                        match __cmd.as_encoded_bytes() {
-                            #( #subcommand_names_bytestr => {
-                                let __cx = &__cx.for_subcommand(
-                                    #subcommand_names,
-                                    #private::command_desc(const { #variant_desc }),
-                                );
-                                #variant_parsers
-                            }, )*
-                            #wildcard
+                        match #private::find_subcommand(
+                            &<Self as #private::Subcommands>::ENUM_DESC,
+                            __cmd,
+                        ) {
+                            #private::Some((__idx, __desc)) => {
+                                let __cx = &__cx.for_subcommand(__cmd, __desc);
+                                match __idx {
+                                    #(#arms)*
+                                    _ => unreachable!("subcommand index out of bounds"),
+                                }
+                            }
+                            #private::None => #fallback,
                         }
                     }
                 }
@@ -312,16 +116,20 @@ impl<'a> Codegen<'a> {
             // Read the first argument, which must be a subcommand name, and dispatch to that
             // variant.
             quote! {
-                let cmd = match __cx.next(__p)? {
-                    #private::RawArg::Value(cmd) => cmd,
-                    arg => return #private::Err(__cx.err_missing_subcommand()),
+                let __cmd = match __cx.next(__p)? {
+                    #private::RawArg::Value(__cmd) => __cmd,
+                    _ => return #private::Err(__cx.err_missing_subcommand()),
                 };
-                <Self as #private::Subcommands>::dispatch(cmd, __cx, __p)
+
+                <Self as #private::Subcommands>::dispatch(__cmd, __cx, __p)
             }
         } else {
-            // structs don't require initial dispatch, we can just create the storage for its only
-            // variant directly.
-            quote!( #(#variant_parsers)* )
+            // structs don't require initial dispatch, we can just parse their only variant
+            // directly.
+            variant_bodies
+                .into_iter()
+                .next()
+                .expect("a `struct` has exactly one variant")
         };
 
         let mut ancillary = TokenStream2::new();
@@ -331,8 +139,8 @@ impl<'a> Codegen<'a> {
             });
         });
 
-        let unit_tests = if self.input.emit_tests && !self.unit_test.is_empty() {
-            let content = &self.unit_test;
+        let unit_tests = if self.input.emit_tests && !unit_test.is_empty() {
+            let content = &unit_test;
             let test_name = format_ident!("larpa_{}_tests", self.snake_case);
             quote! {
                 #[test]
@@ -343,6 +151,7 @@ impl<'a> Codegen<'a> {
         } else {
             TokenStream2::new()
         };
+
         Ok(quote! {
             const _: () = {
                 // Imports traits needed for the autoref-based value conversion.
@@ -355,7 +164,7 @@ impl<'a> Codegen<'a> {
                             #ancillary
                         }
 
-                        #dispatch
+                        #parse_body
                     }
                 }
                 impl #private::Command for #ident {
@@ -365,6 +174,264 @@ impl<'a> Codegen<'a> {
             };
             #unit_tests
         })
+    }
+
+    /// Builds the parsing body for one command or enum variant.
+    ///
+    /// The body assumes that `__cx` and `__p` are in scope, and ends with an `Ok(...)` expression.
+    fn build_variant_body(&self, variant: &Variant, unit_test: &mut TokenStream2) -> TokenStream2 {
+        let private = &self.private;
+        let ident = &self.input.ident;
+
+        if let VariantKind::Wrapped(ty) = &variant.kind {
+            // `Variant(Subcommand)` forwards to the inner type's implementation.
+            let name = &variant.ident;
+            return quote! {
+                #private::Ok(#ident::#name(<#ty as #private::CommandInternal>::parse(__cx, __p)?))
+            };
+        }
+
+        // We're only interested in non-synthetic args here.
+        let user_args = &variant.args.user_args;
+
+        let mut slot_locals = TokenStream2::new();
+        let mut set_args = Vec::new();
+
+        for (idx, arg) in variant.args.user_args.iter().enumerate() {
+            let name = &arg.field_name;
+            let inner_ty = &arg.inner_type;
+
+            // `inverse_of` fields have no storage of their own; they unset their target instead.
+            if let Some(target) = &arg.inverse_of {
+                let target = user_args
+                    .iter()
+                    .find(|arg| arg.field_name == *target)
+                    .expect("`inverse_of` target must exist");
+                let target_name = &target.field_name;
+                let target_ty = &target.inner_type;
+
+                set_args.push(quote! {
+                    #idx => {
+                        <#target_ty as #private::InvertibleFlag>::unset(&mut #target_name, __cx);
+                        #private::Ok(())
+                    },
+                });
+                continue;
+            }
+
+            if arg.is_flag() {
+                slot_locals.extend(quote! {
+                    let mut #name: #inner_ty = #private::Default::default();
+                });
+
+                set_args.push(quote! {
+                    #idx => {
+                        <#inner_ty as #private::FlagInternal>::set(&mut #name, __cx);
+                        #private::Ok(())
+                    },
+                });
+            } else {
+                let (slot_ty, initial_value) = match arg.wrapper_type {
+                    Some(WrapperType::Vec) => (
+                        quote!(#private::Vec<#inner_ty>),
+                        quote!(#private::Vec::new()),
+                    ),
+                    _ => (quote!(#private::Option<#inner_ty>), quote!(#private::None)),
+                };
+
+                slot_locals.extend(quote! {
+                    let mut #name: #slot_ty = #initial_value;
+                });
+
+                let insert = if arg.wrapper_type == Some(WrapperType::Vec) {
+                    quote! {
+                        let __value = (&&&&#private::Converter::<#inner_ty>::new(__cx))
+                            .convert(__raw)
+                            .map_err(|e| __cx.err_value(e, __arg))?;
+                        #name.push(__value);
+                    }
+                } else {
+                    quote! {
+                        let __value = (&&&&#private::Converter::<#inner_ty>::new(__cx))
+                            .convert(__raw)
+                            .map_err(|e| __cx.err_value(e, __arg))?;
+                        if #name.is_some() {
+                            return #private::Err(__cx.err_duplicate(__arg));
+                        }
+                        #name = #private::Some(__value);
+                    }
+                };
+
+                // Point trait-resolution errors at the field type instead of at the generated
+                // closure.
+                let processor = quote! {{
+                    #insert
+                    #private::Ok(())
+                }}
+                .respan(inner_ty.span());
+
+                set_args.push(quote!(#idx => #processor,));
+            }
+        }
+
+        let setter_decl = if user_args.is_empty() {
+            quote! {
+                let mut __set = |_: &_, _: &_, _| #private::Ok(());
+            }
+        } else {
+            quote! {
+                let mut __set = |
+                    __cx: &#private::Context,
+                    __raw: &#private::OsStr,
+                    __arg: usize
+                | -> ::core::result::Result<(), #private::Error> {
+                    match __arg {
+                        #(#set_args)*
+                        _ => unreachable!("invalid argument index"),
+                    }
+                };
+            }
+        };
+
+        let (subcommand_local, subcommand_slot) = if let Some(cmd) = &variant.args.subcommand {
+            let field = &cmd.ident;
+            let ty = &cmd.cmd_type;
+            (
+                quote! {
+                    let mut #field: #private::Option<#ty> = #private::None;
+                },
+                quote! {
+                    #private::Some(&mut |__cmd: &#private::OsStr, __cx: &#private::Context, __p: &mut #private::ParseState| -> #private::Result<()> {
+                        #field = #private::Some(<#ty as #private::Subcommands>::dispatch(__cmd, __cx, __p)?);
+                        #private::Ok(())
+                    })
+                },
+            )
+        } else {
+            (TokenStream2::new(), quote!(#private::None))
+        };
+
+        let finalize = self.build_finalize(variant, unit_test);
+
+        quote! {
+            #slot_locals
+            #subcommand_local
+            #setter_decl
+
+            #private::parse_command_args(__cx, __p, &mut __set, #subcommand_slot)?;
+
+            #finalize
+        }
+    }
+
+    /// Builds the code that constructs the final value from the slots.
+    fn build_finalize(&self, variant: &Variant, unit_test: &mut TokenStream2) -> TokenStream2 {
+        let private = &self.private;
+        let ident = &self.input.ident;
+        let variant_ident = &variant.ident;
+        let varname = if self.input.is_enum {
+            quote!(#ident::#variant_ident)
+        } else {
+            quote!(#ident)
+        };
+
+        // Fields using `inverse_of` are normally never read by the program, so inject a fake use
+        // of their *target* fields to silence the `dead_code` lint.
+        let mut alive_fields = Vec::new();
+
+        let fields = variant
+            .args
+            .user_args
+            .iter()
+            .enumerate()
+            .map(|(idx, arg)| {
+                let name = &arg.field_name;
+                let ty = &arg.inner_type;
+
+                let value = if arg.inverse_of.is_some() {
+                    // The inverse field itself is not stored; only its target is affected.
+                    quote!(())
+                } else if arg.is_flag() {
+                    quote!(#name)
+                } else {
+                    let slot = quote!(#name);
+
+                    if arg.required {
+                        // If the argument is mandatory, but its intermediate value is `None`,
+                        // raise an error.
+                        if arg.wrapper_type == Some(WrapperType::Vec) {
+                            quote! {
+                                if #slot.is_empty() {
+                                    return #private::Err(__cx.err_missing_arg(#idx));
+                                } else {
+                                    #slot
+                                }
+                            }
+                        } else {
+                            quote!((#slot).ok_or(__cx.err_missing_arg(#idx))?)
+                        }
+                    } else if let Some(default) = &arg.default {
+                        match default {
+                            DefaultValue::Default => {
+                                quote!(#slot.unwrap_or_else(#private::Default::default))
+                            }
+                            DefaultValue::String(s) => {
+                                // The specified string is a string literal and not parsed as an
+                                // expression. This is to allow inclusion of the non-standard
+                                // default value in generated `--help` output.
+
+                                // Emit a unit test that ensures the specified string parses into
+                                // the target type.
+                                unit_test.extend(quote! {
+                                    <#ty as #private::FromStr>::from_str(#s).unwrap();
+                                });
+
+                                quote! {
+                                    #slot.unwrap_or_else(|| <#ty as #private::FromStr>::from_str(#s).unwrap())
+                                }
+                            }
+                        }
+                    } else {
+                        slot
+                    }
+                };
+
+                if let Some(target) = &arg.inverse_of {
+                    alive_fields.push(target.clone());
+                }
+
+                quote!(#name: #value)
+            })
+            .chain(variant.args.subcommand.as_ref().map(|cmd| {
+                let name = &cmd.ident;
+                if cmd.is_optional {
+                    quote!(#name: #name)
+                } else {
+                    quote!(#name: #name.ok_or(__cx.err_missing_subcommand())?)
+                }
+            }))
+            .collect::<Vec<_>>();
+
+        let alive = if alive_fields.is_empty() {
+            TokenStream2::new()
+        } else {
+            quote! {
+                // Mark all fields as used.
+                if let #varname { #(#alive_fields,)* .. } = &__out {
+                    #(let _ = #alive_fields;)*
+                }
+            }
+        };
+
+        quote! {
+            let __out = #varname {
+                #(#fields),*
+            };
+
+            #alive
+
+            #private::Ok(__out)
+        }
     }
 
     fn build_command_desc(&self) -> syn::Result<TokenStream2> {
@@ -424,6 +491,7 @@ impl<'a> Codegen<'a> {
             quote! {
                 version_formatter: #version_formatter,
                 args: &[],
+                real_arg_count: 0,
                 subcommand_optional: false,
                 subcommands: #private::Some(&<Self as #private::Subcommands>::ENUM_DESC),
             }
@@ -505,9 +573,11 @@ impl<'a> Codegen<'a> {
 
     /// Builds the `CommandDescInner` fields common to subcommands and top-level commands.
     fn build_desc_common(&self, variant: &Variant) -> TokenStream2 {
+        let real_arg_count =
+            u32::try_from(variant.args.user_args.len()).expect("too many arguments");
         let args = variant
             .args
-            .all_args
+            .user_args
             .iter()
             .chain(variant.args.synth_args.iter())
             .map(|arg| self.build_arg_desc(arg))
@@ -525,6 +595,7 @@ impl<'a> Codegen<'a> {
             return quote! {
                 version_formatter: #version_formatter,
                 args: const { #private::command_desc_impl(<#ty as #private::Command>::DESC).0.args },
+                real_arg_count: const { #private::command_desc_impl(<#ty as #private::Command>::DESC).0.real_arg_count },
                 subcommand_optional: const { #private::command_desc_impl(<#ty as #private::Command>::DESC).0.subcommand_optional },
                 subcommands: const { #private::command_desc_impl(<#ty as #private::Command>::DESC).0.subcommands },
             };
@@ -547,6 +618,7 @@ impl<'a> Codegen<'a> {
         quote! {
             version_formatter: #version_formatter,
             args: &[ #(#args),* ],
+            real_arg_count: #real_arg_count,
             subcommand_optional: #subcommand_optional,
             subcommands: #subcommands,
         }
@@ -579,6 +651,10 @@ impl<'a> Codegen<'a> {
         let repeating = arg.repeating;
 
         let private = &self.private;
+        let source = match arg.source {
+            ArgSource::User => quote!( #private::ArgSource::User ),
+            ArgSource::AutoHelp => quote!( #private::ArgSource::AutoHelp ),
+        };
         quote! {
             #private::argument_desc(#private::ArgumentDescImpl {
                 description: #description,
@@ -590,6 +666,7 @@ impl<'a> Codegen<'a> {
                 custom_default: #custom_default,
                 optional: #optional,
                 repeating: #repeating,
+                source: #source,
             })
         }
     }
