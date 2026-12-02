@@ -31,23 +31,26 @@ pub struct Error {
 impl Error {
     /// Reports the error to stdout or stderr, and exits the process with an appropriate status.
     pub fn report_and_exit(&self) -> ! {
-        let mut reporter = self.reporter();
-        if self.is_fatal() {
-            reporter = reporter.output(io::stderr());
-        } else {
-            reporter = reporter.output(io::stdout());
-        };
-        reporter.report_and_exit()
+        self.reporter().report_and_exit()
     }
 
     /// Returns a [`Reporter`] that can write this error to a terminal and allows customization.
+    ///
+    /// By default, output will be written to `stderr` (for fatal errors) or `stdout` (for
+    /// non-fatal errors, such as when `--help` is requested).
+    /// [`Reporter::output`] can be used to change the destination.
     pub fn reporter(&self) -> Reporter<'_> {
-        Reporter {
+        let reporter = Reporter {
             error: self,
             color: self.context.color(),
             wrap_width: DEFAULT_LINE_WIDTH,
             out: Box::new(io::sink()),
             colors_supported: false,
+        };
+        if self.is_fatal() {
+            reporter.output(io::stderr())
+        } else {
+            reporter.output(io::stdout())
         }
     }
 
