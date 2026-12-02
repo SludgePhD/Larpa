@@ -28,29 +28,6 @@ fn enable_color<T: IsTerminal>(fd: &T) -> bool {
     fd.is_terminal()
 }
 
-struct FmtAdapter<F: fmt::Write>(F);
-
-impl<F: fmt::Write> io::Write for FmtAdapter<F> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        for chunk in buf.utf8_chunks() {
-            self.0
-                .write_str(chunk.valid())
-                .map_err(|_| io::ErrorKind::Other)?;
-            if !chunk.invalid().is_empty() {
-                self.0
-                    .write_char('\u{fffe}')
-                    .map_err(|_| io::ErrorKind::Other)?;
-            }
-        }
-
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 pub const DEFAULT_LINE_WIDTH: usize = 100;
 
 /// The destination a [`Writer`] writes to.
@@ -63,15 +40,17 @@ enum Sink<'a> {
     Stderr(io::Stderr),
     Null,
     Boxed(Box<dyn Write + 'a>),
+    Fmt(Box<dyn fmt::Write + 'a>),
 }
 
-impl Write for Sink<'_> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+impl Sink<'_> {
+    fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
         match self {
-            Sink::Stdout(w) => w.write(buf),
-            Sink::Stderr(w) => w.write(buf),
-            Sink::Null => Ok(buf.len()),
-            Sink::Boxed(w) => w.write(buf),
+            Sink::Stdout(w) => w.write_all(buf),
+            Sink::Stderr(w) => w.write_all(buf),
+            Sink::Null => Ok(()),
+            Sink::Boxed(w) => w.write_all(buf),
+            Sink::Fmt(w) => write_fmt_all(w.as_mut(), buf),
         }
     }
 
@@ -81,14 +60,30 @@ impl Write for Sink<'_> {
             Sink::Stderr(w) => w.flush(),
             Sink::Null => Ok(()),
             Sink::Boxed(w) => w.flush(),
+            Sink::Fmt(_) => Ok(()),
         }
     }
+}
+
+/// Writes raw bytes to a [`fmt::Write`] sink, replacing invalid UTF-8 with U+FFFE.
+fn write_fmt_all(w: &mut dyn fmt::Write, buf: &[u8]) -> io::Result<()> {
+    for chunk in buf.utf8_chunks() {
+        w.write_str(chunk.valid())
+            .map_err(|_| io::ErrorKind::Other)?;
+        if !chunk.invalid().is_empty() {
+            w.write_char('\u{fffe}').map_err(|_| io::ErrorKind::Other)?;
+        }
+    }
+
+    Ok(())
 }
 
 pub struct Writer<'a> {
     out: Sink<'a>,
     enable_color: bool,
     max_line_width: usize,
+    /// Rendered output waiting to be written to `out`.
+    buf: Vec<u8>,
     /// Paragraph buffer.
     paragraph: Vec<u8>,
     /// Indentation to put at the beginning of each auto-wrapped line.
@@ -102,7 +97,7 @@ impl<'a> Writer<'a> {
     ///
     /// Can be used to implement [`fmt::Display`] with printing code that uses [`Writer`].
     pub fn display(f: impl fmt::Write + 'a) -> Self {
-        Self::new(FmtAdapter(f), false)
+        Self::with_sink(Sink::Fmt(Box::new(f)), false)
     }
 
     /// Creates a [`Writer`] that writes to a file descriptor (potentially a terminal).
@@ -153,6 +148,7 @@ impl<'a> Writer<'a> {
             out,
             enable_color,
             max_line_width: DEFAULT_LINE_WIDTH,
+            buf: Vec::new(),
             paragraph: Vec::new(),
             indentation: vec![b'\n'],
         }
@@ -178,7 +174,7 @@ impl<'a> Writer<'a> {
         self.indentation.resize(indent + 1, b' ');
     }
 
-    fn finish_paragraph(&mut self) -> io::Result<()> {
+    fn finish_paragraph(&mut self) {
         // Softwrap `self.paragraph` and apply indentation.
         let iter = Wrapper::new(&self.paragraph, self.max_line_width)
             .with_newline(&self.indentation, self.indentation.len() - 1)
@@ -188,26 +184,67 @@ impl<'a> Writer<'a> {
             for chunk in frag.utf8_chunks() {
                 for (i, ch) in chunk.valid().char_indices() {
                     match ch {
-                        NBSP => self.out.write_all(b" ")?,
+                        NBSP => self.buf.push(b' '),
                         ZWSP => continue,
                         _ => self
-                            .out
-                            .write_all(&chunk.valid().as_bytes()[i..i + ch.len_utf8()])?,
+                            .buf
+                            .extend_from_slice(&chunk.valid().as_bytes()[i..i + ch.len_utf8()]),
                     }
                 }
                 if !chunk.invalid().is_empty() {
-                    self.out.write_all(frag)?;
+                    self.buf.extend_from_slice(frag);
                 }
             }
         }
 
         self.paragraph.clear();
-        Ok(())
     }
-}
 
-impl Write for Writer<'_> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+    /// Appends a string to the buffer.
+    pub(crate) fn write_str(&mut self, s: &str) {
+        self.write_bytes(s.as_bytes());
+    }
+
+    /// Appends a single character to the buffer.
+    pub(crate) fn write_char(&mut self, c: char) {
+        let mut buf = [0; 4];
+        self.write_bytes(c.encode_utf8(&mut buf).as_bytes());
+    }
+
+    /// Appends `n` spaces to the buffer.
+    pub(crate) fn write_spaces(&mut self, n: usize) {
+        self.paragraph.resize(self.paragraph.len() + n, b' ');
+    }
+
+    /// Appends the ANSI escape sequence for `style` to the buffer.
+    ///
+    /// Does nothing for [`Style::NONE`]. The sequence is written in one piece so that it is
+    /// stripped correctly when colors are disabled.
+    #[inline(never)]
+    pub(crate) fn write_style(&mut self, style: Style) {
+        let (buf, len) = style.to_bytes();
+        self.write_bytes(&buf[..len]);
+    }
+
+    /// Appends `body` wrapped in `style` and a trailing [`RESET`].
+    ///
+    /// The reset is written even when `style` is [`Style::NONE`], matching the historical output.
+    pub(crate) fn write_styled(&mut self, style: Style, body: impl FnOnce(&mut Self)) {
+        self.write_style(style);
+        body(self);
+        self.write_style(RESET);
+    }
+
+    pub(crate) fn bold_str(&mut self, s: &str) {
+        self.write_style(BOLD);
+        self.write_str(s);
+        self.write_style(RESET);
+    }
+
+    /// Appends raw bytes to the buffer.
+    ///
+    /// Used for output that is not necessarily valid UTF-8, such as `OsStr::as_encoded_bytes`.
+    pub(crate) fn write_bytes(&mut self, buf: &[u8]) {
         // Assumption: ANSI escapes are not torn apart when being written to the `Writer`.
         // This simplifies stripping the escapes when colors are disabled.
         // `Style` makes sure that the whole escape sequence is written in one go.
@@ -220,7 +257,7 @@ impl Write for Writer<'_> {
                     strip_escapes(line.as_bytes(), &mut self.paragraph);
                 }
                 if line.ends_with('\n') {
-                    self.finish_paragraph()?;
+                    self.finish_paragraph();
                 }
             }
 
@@ -229,12 +266,21 @@ impl Write for Writer<'_> {
                 self.paragraph.extend_from_slice("\u{fffe}".as_bytes());
             }
         }
-
-        Ok(buf.len())
     }
 
-    fn flush(&mut self) -> io::Result<()> {
-        self.finish_paragraph()?;
+    fn write_buffer(&mut self) -> io::Result<()> {
+        self.finish_paragraph();
+        if self.buf.is_empty() {
+            return Ok(());
+        }
+
+        let buf = std::mem::take(&mut self.buf);
+        self.out.write_all(&buf)
+    }
+
+    /// Flushes the buffered output to the sink.
+    pub(crate) fn flush(&mut self) -> io::Result<()> {
+        self.write_buffer()?;
         self.out.flush()
     }
 }
@@ -253,7 +299,7 @@ fn strip_escapes(input: &[u8], output: &mut Vec<u8>) {
 
 impl Drop for Writer<'_> {
     fn drop(&mut self) {
-        self.finish_paragraph().ok();
+        self.write_buffer().ok();
     }
 }
 
@@ -286,6 +332,44 @@ pub struct Style(pub u64);
 impl Style {
     /// No change to style.
     pub const NONE: Style = Style(0);
+
+    fn to_bytes(&self) -> ([u8; 128], usize) {
+        if self.0 == 0 {
+            return ([0; _], 0);
+        }
+
+        let mut buf = [0; 128];
+        let mut len = 0;
+        buf[len] = b'\x1b';
+        buf[len + 1] = b'[';
+        len += 2;
+
+        let mut first = true;
+        for bit in 0..64u64 {
+            if self.0 & (1 << bit) == 0 {
+                continue;
+            }
+
+            if !first {
+                buf[len] = b';';
+                len += 1;
+            }
+            first = false;
+
+            if bit < 10 {
+                buf[len] = b'0' + bit as u8;
+                len += 1;
+            } else {
+                buf[len] = b'0' + (bit / 10) as u8;
+                buf[len + 1] = b'0' + (bit % 10) as u8;
+                len += 2;
+            }
+        }
+
+        buf[len] = b'm';
+        len += 1;
+        (buf, len)
+    }
 }
 
 impl ops::BitOr for Style {
@@ -303,28 +387,7 @@ impl ops::BitOrAssign for Style {
 
 impl fmt::Display for Style {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.0 == 0 {
-            return Ok(());
-        }
-
-        let mut buf = [0; 128];
-        let mut w = &mut buf[..];
-        write!(w, "\x1B[").ok();
-
-        let mut first = true;
-        for bit in 0..64 {
-            if self.0 & (1 << bit) != 0 {
-                if !first {
-                    write!(w, ";").ok();
-                }
-                first = false;
-                write!(w, "{bit}").ok();
-            }
-        }
-        write!(w, "m").ok();
-
-        let remaining = w.len();
-        let used = buf.len() - remaining;
+        let (buf, used) = self.to_bytes();
         f.write_str(str::from_utf8(&buf[..used]).unwrap())
     }
 }
@@ -385,17 +448,31 @@ mod tests {
 
     #[test]
     fn colors() {
-        col_check(false, |w| writeln!(w, "abcde").unwrap(), b"abcde\n");
-        col_check(true, |w| writeln!(w, "abcde").unwrap(), b"abcde\n");
+        col_check(false, |w| w.write_str("abcde"), b"abcde");
+        col_check(true, |w| w.write_str("abcde"), b"abcde");
 
-        col_check(false, |w| writeln!(w, "A{BOLD}B").unwrap(), b"AB\n");
-        col_check(true, |w| writeln!(w, "A{BOLD}B").unwrap(), b"A\x1B[1mB\n");
+        col_check(
+            false,
+            |w| {
+                w.write_str("A");
+                w.bold_str("B");
+            },
+            b"AB",
+        );
+        col_check(
+            true,
+            |w| {
+                w.write_str("A");
+                w.bold_str("B");
+            },
+            b"A\x1B[1mB\x1B[0m",
+        );
     }
 
     #[test]
     fn test_wrapping() {
         wrapcheck(
-            |w| write!(w, "abc def 1 2 34 56").unwrap(),
+            |w| w.write_str("abc def 1 2 34 56"),
             b"abc\ndef 1\n2 34\n56",
         );
     }
@@ -406,7 +483,7 @@ mod tests {
             |w| {
                 w.max_line_width = 10;
                 w.set_indentation(5);
-                write!(w, "123 456 789 abc").unwrap();
+                w.write_str("123 456 789 abc");
             },
             b"123 456\n     789\n     abc",
         );

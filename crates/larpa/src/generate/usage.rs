@@ -1,8 +1,4 @@
-use std::{
-    ffi::OsStr,
-    fmt::{self, Write as _},
-    io::{self, Write},
-};
+use std::{ffi::OsStr, fmt};
 
 use crate::{
     CommandDesc,
@@ -16,7 +12,7 @@ impl CommandDesc {
         Usage {
             desc: self,
             invocation: None,
-            prefix: String::new(),
+            prefix: false,
             highlight_arg: None,
             highlight_subcommand: false,
         }
@@ -29,7 +25,8 @@ impl CommandDesc {
 pub struct Usage<'a> {
     desc: &'a CommandDesc,
     invocation: Option<&'a OsStr>,
-    prefix: String,
+    /// Whether to include `usage: ` as a prefix.
+    prefix: bool,
     highlight_arg: Option<usize>,
     highlight_subcommand: bool,
 }
@@ -42,8 +39,11 @@ impl<'a> Usage<'a> {
         }
     }
 
-    pub(crate) fn with_prefix(self, prefix: String) -> Self {
-        Self { prefix, ..self }
+    pub(crate) fn with_prefix(self) -> Self {
+        Self {
+            prefix: true,
+            ..self
+        }
     }
 
     pub(crate) fn highlight_arg(self, index: usize) -> Self {
@@ -68,41 +68,51 @@ impl<'a> Usage<'a> {
             .map(|(i, desc)| (Some(i) == self.highlight_arg, desc))
     }
 
-    pub(crate) fn write_to(&self, f: &mut Writer<'_>) -> io::Result<()> {
+    pub(crate) fn write_to(&self, w: &mut Writer<'_>) {
         let argv0 = self
             .invocation
             .unwrap_or(OsStr::new(self.desc.canonical_name()));
-        write!(f, "{}{BOLD}", self.prefix)?;
-        f.write_all(argv0.as_encoded_bytes())?;
-        write!(f, "{RESET}")?;
-        let prefix_width = text::width(self.prefix.as_bytes());
+        let prefix_width = if self.prefix {
+            w.bold_str("usage");
+            w.write_str(": ");
+            7 // "usage: "
+        } else {
+            0
+        };
+        w.write_styled(BOLD, |w| w.write_bytes(argv0.as_encoded_bytes()));
         let namelen = text::width(argv0.as_encoded_bytes()) + prefix_width;
-        if namelen < f.max_line_width() / 3 {
+        if namelen < w.max_line_width() / 3 {
             // If more than 2/3 of the line is still free, indent the arguments so that they line up
             // nicely.
             // If the line is too narrow (for example because the command name is long) we don't do
             // this, to avoid all arguments getting crammed into the rightmost part of the terminal.
-            f.set_indentation(namelen + 1);
+            w.set_indentation(namelen + 1);
         } else {
-            f.set_indentation(prefix_width);
+            w.set_indentation(prefix_width);
         }
 
         // Flags first.
-        let mut short_flags = String::new();
+        let mut wrote_short = false;
         for (highlight, arg) in self.args() {
             if arg.takes_value() {
                 continue;
             }
 
-            if let Some(c) = arg.short() {
-                match highlight {
-                    true => write!(short_flags, "{UNDERLINE}{c}{RESET}").unwrap(),
-                    false => short_flags.push(c),
-                }
+            let Some(c) = arg.short() else {
+                continue;
+            };
+            if !wrote_short {
+                w.write_str(" [-");
+                wrote_short = true;
+            }
+            if highlight {
+                w.write_styled(UNDERLINE, |w| w.write_char(c));
+            } else {
+                w.write_char(c);
             }
         }
-        if !short_flags.is_empty() {
-            write!(f, " [-{short_flags}]")?;
+        if wrote_short {
+            w.write_str("]");
         }
         for (highlight, arg) in self.args() {
             if arg.takes_value() {
@@ -110,39 +120,68 @@ impl<'a> Usage<'a> {
             }
 
             if let Some(long) = arg.long() {
-                match highlight {
-                    true => write!(f, " [{UNDERLINE}--{long}{RESET}]")?,
-                    false => write!(f, " [--{long}]")?,
+                if highlight {
+                    w.write_str(" [");
+                    w.write_styled(UNDERLINE, |w| {
+                        w.write_str("--");
+                        w.write_str(long);
+                    });
+                    w.write_str("]");
+                } else {
+                    w.write_str(" [--");
+                    w.write_str(long);
+                    w.write_str("]");
                 }
             }
         }
 
         // Named args.
-        let mut named_arg = |highlight: bool, arg: &ArgumentDesc| -> io::Result<()> {
+        let mut named_arg = |highlight: bool, arg: &ArgumentDesc| {
             let val = arg.value_name().unwrap();
-            write!(f, " ")?;
+            w.write_str(" ");
             if arg.is_optional() {
-                write!(f, "[")?;
+                w.write_str("[");
             } else {
-                write!(f, "{BOLD}")?;
+                w.write_style(BOLD);
             }
             if highlight {
-                write!(f, "{UNDERLINE}")?;
+                w.write_style(UNDERLINE);
             }
             match (arg.short(), arg.long()) {
-                (Some(short), None) => write!(f, "-{short}{NBSP}<{val}>")?,
-                (None, Some(long)) => write!(f, "--{long}=<{val}>")?,
-                (Some(short), Some(long)) => write!(f, "-{short}/--{long}{NBSP}<{val}>")?,
+                (Some(short), None) => {
+                    w.write_str("-");
+                    w.write_char(short);
+                    w.write_char(NBSP);
+                    w.write_str("<");
+                    w.write_str(val);
+                    w.write_str(">");
+                }
+                (None, Some(long)) => {
+                    w.write_str("--");
+                    w.write_str(long);
+                    w.write_str("=<");
+                    w.write_str(val);
+                    w.write_str(">");
+                }
+                (Some(short), Some(long)) => {
+                    w.write_str("-");
+                    w.write_char(short);
+                    w.write_str("/--");
+                    w.write_str(long);
+                    w.write_char(NBSP);
+                    w.write_str("<");
+                    w.write_str(val);
+                    w.write_str(">");
+                }
                 (None, None) => unreachable!(),
-            };
-            write!(f, "{RESET}")?;
+            }
+            w.write_style(RESET);
             if arg.is_optional() {
-                write!(f, "]")?;
+                w.write_str("]");
             }
             if arg.is_repeating() {
-                write!(f, "...")?;
+                w.write_str("...");
             }
-            Ok(())
         };
         // Print optionals first, then mandatory ones, which fits more nicely with the optional
         // flags coming first, and positionals coming last (which are often mandatory).
@@ -151,12 +190,12 @@ impl<'a> Usage<'a> {
             .filter(|(_, arg)| !arg.is_positional() && arg.takes_value());
         for (hl, arg) in named_args.clone() {
             if arg.is_optional() {
-                named_arg(hl, arg)?;
+                named_arg(hl, arg);
             }
         }
         for (hl, arg) in named_args.clone() {
             if !arg.is_optional() {
-                named_arg(hl, arg)?;
+                named_arg(hl, arg);
             }
         }
 
@@ -169,30 +208,31 @@ impl<'a> Usage<'a> {
                 continue;
             };
 
-            write!(f, " ")?;
+            w.write_str(" ");
             if highlight {
-                write!(f, "{UNDERLINE}")?;
+                w.write_style(UNDERLINE);
             }
             if arg.is_optional() {
-                write!(f, "[")?;
+                w.write_str("[");
             } else {
-                write!(f, "{BOLD}<")?;
+                w.write_style(BOLD);
+                w.write_str("<");
             }
-            write!(f, "{value_name}")?;
+            w.write_str(value_name);
             if arg.is_optional() {
-                write!(f, "]")?;
+                w.write_str("]");
             } else {
-                write!(f, ">")?;
+                w.write_str(">");
             }
             if arg.is_repeating() {
-                write!(f, "...")?;
+                w.write_str("...");
             }
-            write!(f, "{RESET}")?;
+            w.write_style(RESET);
         }
 
         // Subcommands at the very end.
         if !self.desc.subcommands().is_empty() || self.desc.has_subcommand_fallback() {
-            write!(f, " ")?;
+            w.write_str(" ");
             let opt = self.desc.is_subcommand_optional();
             let mut style = Style::NONE;
             if !opt {
@@ -203,43 +243,51 @@ impl<'a> Usage<'a> {
             }
 
             if opt {
-                write!(f, "[")?;
+                w.write_str("[");
             }
             let mut wrote_cmd = false;
             for subcmd in self.desc.subcommands() {
                 if wrote_cmd {
-                    write!(f, "{RESET}|{ZWSP}")?;
+                    w.write_style(RESET);
+                    w.write_str("|");
+                    w.write_char(ZWSP);
                 }
-                write!(f, "{style}{}", subcmd.canonical_name())?;
+                w.write_style(style);
+                w.write_str(subcmd.canonical_name());
                 wrote_cmd = true;
             }
             if self.desc.has_subcommand_fallback() {
                 for subcmd in self.desc.discover_subcommands() {
                     if wrote_cmd {
-                        write!(f, "{RESET}|{ZWSP}")?;
+                        w.write_style(RESET);
+                        w.write_str("|");
+                        w.write_char(ZWSP);
                     }
-                    write!(f, "{style}{}", subcmd.name().display())?;
+                    w.write_style(style);
+                    w.write_str(&subcmd.name().to_string_lossy());
                     wrote_cmd = true;
                 }
                 if wrote_cmd {
-                    write!(f, "{RESET}|{ZWSP}")?;
+                    w.write_style(RESET);
+                    w.write_str("|");
+                    w.write_char(ZWSP);
                 }
-                write!(f, "{style}...")?;
+                w.write_style(style);
+                w.write_str("...");
             }
-            write!(f, "{RESET}")?;
+            w.write_style(RESET);
             if self.desc.is_subcommand_optional() {
-                write!(f, "]")?;
+                w.write_str("]");
             }
         }
-
-        Ok(())
     }
 }
 
 impl fmt::Display for Usage<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.write_to(&mut Writer::display(f))
-            .map_err(|_| fmt::Error)
+        let mut w = Writer::display(f);
+        self.write_to(&mut w);
+        w.flush().map_err(|_| fmt::Error)
     }
 }
 
@@ -249,22 +297,14 @@ impl fmt::Display for Usage<'_> {
 mod tests {
     use std::ffi::OsString;
 
-    use crate::{
-        Command,
-        markup::markup,
-        writer::{BOLD, RESET, Writer},
-    };
+    use crate::{Command, markup::markup, writer::Writer};
     use expect_test::{Expect, expect};
 
     fn check<C: Command>(expect: Expect) {
         let mut out = Vec::new();
         let mut w = Writer::io(&mut out);
         w.force_color(true);
-        C::DESC
-            .usage()
-            .with_prefix(format!("{BOLD}usage{RESET}: "))
-            .write_to(&mut w)
-            .unwrap();
+        C::DESC.usage().with_prefix().write_to(&mut w);
         drop(w);
         out.push(b'\n');
 

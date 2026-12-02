@@ -308,13 +308,30 @@ impl ArgumentDesc {
 #[derive(Debug)]
 pub struct ArgumentName(pub(crate) ArgumentNameImpl);
 
+impl ArgumentName {
+    fn to_string(&self) -> String {
+        if self.0.short.is_none() && self.0.long.is_none() {
+            self.0.value_name.unwrap().to_string()
+        } else {
+            let mut w = String::new();
+            if let Some(short) = self.0.short {
+                w.push_str("-");
+                w.push(short);
+            }
+            if self.0.short.is_some() && self.0.long.is_some() {
+                w.push_str("/");
+            }
+            if let Some(long) = self.0.long {
+                w.push_str("--");
+                w.push_str(long);
+            }
+            w
+        }
+    }
+}
+
 impl fmt::Display for ArgumentName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match (self.0.short, self.0.long) {
-            (Some(short), None) => write!(f, "-{short}"),
-            (None, Some(long)) => write!(f, "--{long}"),
-            (Some(short), Some(long)) => write!(f, "-{short}/--{long}"),
-            (None, None) => f.write_str(self.0.value_name.unwrap()),
-        }
+        f.write_str(&self.to_string())
     }
 }

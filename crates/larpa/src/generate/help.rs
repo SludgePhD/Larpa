@@ -1,8 +1,4 @@
-use std::{
-    ffi::OsStr,
-    fmt::Write as _,
-    io::{self, Write},
-};
+use std::{ffi::OsStr, io};
 
 use crate::{
     desc::{ArgumentDesc, CommandDesc},
@@ -32,49 +28,55 @@ impl<'a> Help<'a> {
         }
     }
 
-    pub(crate) fn write_to(&self, f: &mut Writer<'_>) -> io::Result<()> {
+    pub(crate) fn write_to(&self, w: &mut Writer<'_>) -> io::Result<()> {
         if let Some(desc) = self.desc.description()
             && !desc.trim().is_empty()
         {
-            write!(f, "{desc}\n\n")?;
+            w.write_str(desc);
+            w.write_str("\n\n");
         }
 
         let mut usage = self.desc.usage();
         if let Some(inv) = self.invocation {
             usage = usage.with_invocation(inv);
         }
-        usage.write_to(f)?;
-        writeln!(f)?;
-        f.set_indentation(0);
+        usage.write_to(w);
+        w.write_str("\n");
+        w.set_indentation(0);
 
         // If any positionals have documentation, print all of them.
         // Otherwise this wouldn't add any information that isn't already in the usage string.
         if positionals(self.desc).any(|arg| arg.description().is_some()) {
-            writeln!(f, "\n{BOLD}ARGUMENTS{RESET}:")?;
+            w.write_str("\n");
+            w.bold_str("ARGUMENTS");
+            w.write_str(":\n");
 
             let name_len = positionals(self.desc)
                 .map(|arg| arg.value_name().unwrap().len())
                 .max()
                 .unwrap_or(0);
             let indent = name_len + 4;
-            f.set_indentation(indent);
+            w.set_indentation(indent);
 
             for arg in positionals(self.desc) {
                 let value = arg.value_name().unwrap();
 
-                write!(f, "  {BOLD}{value}{RESET}")?;
-                if let Some(desc) = make_arg_desc(arg) {
-                    write!(f, "{}", " ".repeat(indent - value.len() - 2))?;
-                    write_multiline(f, &desc)?;
+                w.write_str("  ");
+                w.bold_str(value);
+                if has_arg_desc(arg) {
+                    w.write_spaces(indent - value.len() - 2);
+                    write_arg_desc(w, arg);
                 }
-                writeln!(f)?;
+                w.write_str("\n");
             }
 
-            f.set_indentation(0);
+            w.set_indentation(0);
         }
 
         if named(self.desc).next().is_some() {
-            writeln!(f, "\n{BOLD}OPTIONS{RESET}:")?;
+            w.write_str("\n");
+            w.bold_str("OPTIONS");
+            w.write_str(":\n");
 
             // Left column contains "  -s, --long  "
             let longest_len = named(self.desc)
@@ -86,49 +88,58 @@ impl<'a> Help<'a> {
                 .max()
                 .unwrap_or(0);
             let indent = "  -s, --".len() + longest_len + "  ".len();
-            f.set_indentation(indent);
+            w.set_indentation(indent);
 
             for arg in self.desc.args() {
                 if arg.is_positional() {
                     continue;
                 }
 
-                write!(f, "  {BOLD}")?;
+                w.write_str("  ");
+                w.write_style(BOLD);
                 let mut len = 2;
                 len += match (arg.short(), arg.long()) {
                     (None, None) => unreachable!(),
                     (Some(short), None) => {
-                        write!(f, "-{short}")?;
+                        w.write_str("-");
+                        w.write_char(short);
                         1 + text::char_width(short)
                     }
                     (None, Some(long)) => {
-                        write!(f, "    --{long}")?;
+                        w.write_str("    --");
+                        w.write_str(long);
                         6 + text::width(long.as_bytes())
                     }
                     (Some(short), Some(long)) => {
-                        write!(f, "-{short}, --{long}")?;
+                        w.write_str("-");
+                        w.write_char(short);
+                        w.write_str(", --");
+                        w.write_str(long);
                         6 + text::width(long.as_bytes())
                     }
                 };
-                write!(f, "{RESET}")?;
+                w.write_style(RESET);
                 if let Some(val) = arg.value_name() {
                     let sep = if arg.long().is_some() { "=" } else { " " };
-                    write!(f, "{sep}{val}")?;
+                    w.write_str(sep);
+                    w.write_str(val);
                     len += 1 + text::width(val.as_bytes());
                 }
-                if let Some(desc) = make_arg_desc(arg) {
-                    write!(f, "{}", " ".repeat(indent - len))?;
-                    write_multiline(f, &desc)?;
+                if has_arg_desc(arg) {
+                    w.write_spaces(indent - len);
+                    write_arg_desc(w, arg);
                 }
-                writeln!(f)?;
+                w.write_str("\n");
             }
 
-            f.set_indentation(0);
+            w.set_indentation(0);
         }
 
         let discovered = self.desc.discover_subcommands();
         if !self.desc.subcommands().is_empty() || !discovered.is_empty() {
-            writeln!(f, "\n{BOLD}SUBCOMMANDS{RESET}:")?;
+            w.write_str("\n");
+            w.bold_str("SUBCOMMANDS");
+            w.write_str(":\n");
 
             let name_width = self
                 .desc
@@ -143,43 +154,31 @@ impl<'a> Help<'a> {
                 .max()
                 .unwrap_or(0);
             let indent = name_width + 4;
-            f.set_indentation(indent);
+            w.set_indentation(indent);
 
             for cmd in self.desc.subcommands() {
-                write!(f, "  {BOLD}{}{RESET}", cmd.canonical_name())?;
+                w.write_str("  ");
+                w.bold_str(cmd.canonical_name());
                 if let Some(desc) = cmd.description() {
-                    write!(
-                        f,
-                        "{}",
-                        " ".repeat(indent - text::width(cmd.canonical_name().as_bytes()) - 2)
-                    )?;
-                    write_multiline(f, desc)?;
+                    w.write_spaces(indent - text::width(cmd.canonical_name().as_bytes()) - 2);
+                    write_multiline(w, desc);
                 }
-                writeln!(f)?;
+                w.write_str("\n");
             }
             for cmd in &discovered {
-                write!(f, "  {BOLD}")?;
-                f.write_all(cmd.name().as_encoded_bytes())?;
-                write!(f, "{RESET}")?;
+                w.write_str("  ");
+                w.write_styled(BOLD, |w| w.write_bytes(cmd.name().as_encoded_bytes()));
                 if let Some(desc) = cmd.description() {
-                    write!(
-                        f,
-                        "{}",
-                        " ".repeat(indent - text::width(cmd.name().as_encoded_bytes()) - 2)
-                    )?;
-                    write_multiline(f, desc)?;
+                    w.write_spaces(indent - text::width(cmd.name().as_encoded_bytes()) - 2);
+                    write_multiline(w, desc);
                 } else if let Some(path) = cmd.path() {
-                    write!(
-                        f,
-                        "{}",
-                        " ".repeat(indent - text::width(cmd.name().as_encoded_bytes()) - 2)
-                    )?;
-                    f.write_all(path.as_os_str().as_encoded_bytes())?;
+                    w.write_spaces(indent - text::width(cmd.name().as_encoded_bytes()) - 2);
+                    w.write_bytes(path.as_os_str().as_encoded_bytes());
                 }
-                writeln!(f)?;
+                w.write_str("\n");
             }
 
-            f.set_indentation(0);
+            w.set_indentation(0);
         }
 
         if self.desc.authors().is_some()
@@ -187,19 +186,19 @@ impl<'a> Help<'a> {
             || self.desc.repository().is_some()
             || self.desc.license().is_some()
         {
-            writeln!(f)?;
+            w.write_str("\n");
         }
         if let Some(authors) = self.desc.authors() {
-            writeln!(f, "{BOLD}Authors{RESET}: {authors}")?;
+            write_field(w, "Authors", authors);
         }
         if let Some(hp) = self.desc.homepage() {
-            writeln!(f, "{BOLD}Homepage{RESET}: {hp}")?;
+            write_field(w, "Homepage", hp);
         }
         if let Some(repo) = self.desc.repository() {
-            writeln!(f, "{BOLD}Repository{RESET}: {repo}")?;
+            write_field(w, "Repository", repo);
         }
         if let Some(license) = self.desc.license() {
-            writeln!(f, "{BOLD}License{RESET}: {license}")?;
+            write_field(w, "License", license);
         }
 
         Ok(())
@@ -214,49 +213,65 @@ fn positionals(desc: &CommandDesc) -> impl Iterator<Item = &ArgumentDesc> {
     desc.args().iter().filter(|arg| arg.is_positional())
 }
 
-/// Modifies the argument description with generated content.
-fn make_arg_desc(arg: &ArgumentDesc) -> Option<String> {
-    let mut supp = String::new();
-    if let Some(dfl) = arg.custom_default() {
-        write!(supp, "{FAINT}[default: {dfl}]{RESET}").ok();
-    }
-
-    let mut out = String::new();
-    let mut first = true;
-    for line in arg.description().unwrap_or("").split_inclusive('\n') {
-        if first {
-            first = false;
-            out.push_str(line.strip_suffix('\n').unwrap_or(line));
-            if !supp.is_empty() {
-                out.push(' ');
-                out.push_str(&supp);
-            }
-            if line.ends_with('\n') {
-                out.push('\n');
-            }
-        } else {
-            out.push_str(line);
-        }
-    }
-
-    if out.is_empty() {
-        out.push_str(&supp);
-    }
-
-    if out.is_empty() { None } else { Some(out) }
+/// Returns whether the argument would produce any help text.
+fn has_arg_desc(arg: &ArgumentDesc) -> bool {
+    arg.custom_default().is_some() || arg.description().is_some_and(|desc| !desc.is_empty())
 }
 
-fn write_multiline(f: &mut Writer<'_>, text: &str) -> io::Result<()> {
-    let indent = f.indentation();
+/// Writes the argument's description, including its `[default: ...]` suffix if present.
+fn write_arg_desc(w: &mut Writer<'_>, arg: &ArgumentDesc) {
+    let desc = arg.description().unwrap_or("");
+    let mut lines = desc.split_inclusive('\n');
+    let Some(first) = lines.next() else {
+        if let Some(dfl) = arg.custom_default() {
+            write_default(w, dfl);
+        }
+        return;
+    };
+
+    w.write_str(first.strip_suffix('\n').unwrap_or(first));
+    if let Some(dfl) = arg.custom_default() {
+        w.write_str(" ");
+        write_default(w, dfl);
+    }
+    if first.ends_with('\n') {
+        w.write_str("\n");
+    }
+
+    let indent = w.indentation();
+    for line in lines {
+        if line != "\n" && !line.is_empty() {
+            w.write_spaces(indent);
+        }
+        w.write_str(line);
+    }
+}
+
+fn write_default(w: &mut Writer<'_>, dfl: &str) {
+    w.write_styled(FAINT, |w| {
+        w.write_str("[default: ");
+        write_multiline(w, dfl);
+        w.write_str("]");
+    });
+}
+
+fn write_field(w: &mut Writer<'_>, name: &str, value: &str) {
+    w.write_styled(BOLD, |f| f.write_str(name));
+    w.write_str(": ");
+    w.write_str(value);
+    w.write_str("\n");
+}
+
+fn write_multiline(w: &mut Writer<'_>, text: &str) {
+    let indent = w.indentation();
     let mut first = true;
     for line in text.split_inclusive('\n') {
         if !first && line != "\n" && !line.is_empty() {
-            write!(f, "{}", " ".repeat(indent))?;
+            w.write_spaces(indent);
         }
         first = false;
-        write!(f, "{line}")?;
+        w.write_str(line);
     }
-    Ok(())
 }
 
 #[cfg(test)]

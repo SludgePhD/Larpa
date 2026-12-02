@@ -1,16 +1,16 @@
 use std::{
     ffi::OsString,
     fmt,
-    io::{self, IsTerminal, Write},
+    io::{self, IsTerminal},
     process,
     str::Utf8Error,
 };
 
 use crate::{
     Context,
-    desc::{ArgumentDesc, ArgumentName},
+    desc::ArgumentDesc,
     types::Color,
-    writer::{BOLD, DEFAULT_LINE_WIDTH, ITALIC, RED, RESET, Writer, YELLOW},
+    writer::{DEFAULT_LINE_WIDTH, ITALIC, RED, RESET, Writer, YELLOW},
 };
 
 /// Indicates that a [`Command`] could not be parsed.
@@ -49,14 +49,14 @@ impl Error {
         }
     }
 
-    fn report_impl(&self, f: &mut Writer) -> io::Result<()> {
+    fn report_impl(&self, w: &mut Writer) -> io::Result<()> {
         match &self.kind {
             ErrorKind::VersionRequested => {
                 let fmt = self.context.root_desc.0.0.version_formatter;
                 let version = fmt(&self.context);
-                write!(f, "{version}")?;
+                w.write_str(&version);
                 if !version.ends_with('\n') {
-                    writeln!(f)?;
+                    w.write_str("\n");
                 }
             }
             ErrorKind::HelpRequested => {
@@ -64,77 +64,87 @@ impl Error {
                     .desc
                     .help()
                     .with_invocation(&self.context.command_chain)
-                    .write_to(f)?;
+                    .write_to(w)?;
             }
             _ => {
-                write!(f, "{RED}error{RESET}: ")?;
-                f.set_indentation("error: ".len());
-                self.write_error(f)?;
-                write!(f, "\n\n")?;
+                w.write_styled(RED, |w| w.write_str("error"));
+                w.write_str(": ");
+                w.set_indentation("error: ".len());
+                self.write_error(w);
+                w.write_str("\n\n");
                 let mut usage = self
                     .context
                     .desc
                     .usage()
                     .with_invocation(&self.context.command_chain)
-                    .with_prefix(format!("{BOLD}usage{RESET}: "));
+                    .with_prefix();
                 if let Some(arg) = self.kind.arg_index() {
                     usage = usage.highlight_arg(arg);
                 }
                 if self.kind.related_to_subcommand() {
                     usage = usage.highlight_subcommand();
                 }
-                usage.write_to(f)?;
-                writeln!(f)?;
+                usage.write_to(w);
+                w.write_str("\n");
             }
         }
 
-        f.flush()
+        w.flush()
     }
 
     fn arg(&self, index: usize) -> &ArgumentDesc {
         &self.context.desc.args()[index]
     }
 
-    fn argname(&self, index: usize) -> impl fmt::Display {
-        struct Disp<'a>(&'a ArgumentName);
-        impl fmt::Display for Disp<'_> {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                write!(f, "`{YELLOW}{ITALIC}{}{RESET}`", self.0)
-            }
-        }
-        Disp(self.arg(index).name())
+    fn argname(&self, index: usize, w: &mut Writer) {
+        w.write_str("`");
+        w.write_style(YELLOW | ITALIC);
+        w.write_str(&self.arg(index).name().to_string());
+        w.write_style(RESET);
+        w.write_str("`");
     }
 
-    fn write_error(&self, f: &mut Writer) -> io::Result<()> {
+    fn write_error(&self, w: &mut Writer) {
         match &self.kind {
-            ErrorKind::HelpRequested => write!(f, "help requested"),
-            ErrorKind::VersionRequested => write!(f, "version requested"),
+            ErrorKind::HelpRequested => w.write_str("help requested"),
+            ErrorKind::VersionRequested => w.write_str("version requested"),
 
-            ErrorKind::Utf8Error(utf8_error) => write!(f, "{utf8_error}"),
-            ErrorKind::ValueParseError { error, arg } => write!(
-                f,
-                "invalid value for argument {}: {error}",
-                self.argname(*arg)
-            ),
+            ErrorKind::Utf8Error(_) => {
+                w.write_str("arguments contain invalid UTF-8");
+            }
+            ErrorKind::ValueParseError { error, arg } => {
+                w.write_str("invalid value for argument ");
+                self.argname(*arg, w);
+                w.write_str(": ");
+                w.write_str(error);
+            }
             ErrorKind::UnexpectedArgValue(arg) => {
-                write!(f, "flag {} does not take a value", self.argname(*arg))
+                w.write_str("flag ");
+                self.argname(*arg, w);
+                w.write_str(" does not take a value");
             }
             ErrorKind::UnexpectedArg { arg } => {
-                write!(f, "unexpected {arg}")?;
-                Ok(())
+                w.write_str("unexpected ");
+                w.write_str(arg);
             }
             ErrorKind::DuplicateArg(arg) => {
-                write!(f, "duplicate argument {}", self.argname(*arg))
+                w.write_str("duplicate argument ");
+                self.argname(*arg, w);
             }
             ErrorKind::MissingArg(arg) => {
-                write!(f, "missing argument {}", self.argname(*arg))
+                w.write_str("missing argument ");
+                self.argname(*arg, w);
             }
             ErrorKind::MissingArgValue(arg) => {
-                write!(f, "argument {} requires a value", self.argname(*arg))
+                w.write_str("argument ");
+                self.argname(*arg, w);
+                w.write_str(" requires a value");
             }
-            ErrorKind::MissingSubcommand => write!(f, "a subcommand is required"),
+            ErrorKind::MissingSubcommand => w.write_str("a subcommand is required"),
             ErrorKind::UnknownSubcommand(cmd) => {
-                write!(f, "unknown subcommand `{}`", cmd.display())
+                w.write_str("unknown subcommand `");
+                w.write_bytes(cmd.as_encoded_bytes());
+                w.write_str("`");
             }
         }
     }
