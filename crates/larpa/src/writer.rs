@@ -1,88 +1,15 @@
 //! Terminal writer with minimal styling support.
 
-use std::{
-    env, fmt,
-    io::{self, IsTerminal, Write},
-    ops,
-};
+use std::{fmt, ops};
 
 use crate::text::Wrapper;
 
-fn enable_color<T: IsTerminal>(fd: &T) -> bool {
-    if env::var_os("NO_COLOR").is_some() {
-        return false;
-    }
-
-    if env::var_os("CLICOLOR_FORCE").is_some() {
-        return true;
-    }
-
-    if let Some(term) = env::var_os("TERM")
-        && term == "dumb"
-    {
-        return false;
-    }
-
-    // TODO: check $COLORTERM
-
-    fd.is_terminal()
-}
-
 pub const DEFAULT_LINE_WIDTH: usize = 100;
 
-/// The destination a [`Writer`] writes to.
-///
-/// This is an enum instead of a `Box<dyn Write>` so that the common stdout/stderr destinations
-/// don't force the entire `io::Write` vtable (including the vectored methods) to be monomorphized
-/// for the stdio types.
-enum Sink<'a> {
-    Stdout(io::Stdout),
-    Stderr(io::Stderr),
-    Null,
-    Boxed(Box<dyn Write + 'a>),
-    Fmt(Box<dyn fmt::Write + 'a>),
-}
-
-impl Sink<'_> {
-    fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
-        match self {
-            Sink::Stdout(w) => w.write_all(buf),
-            Sink::Stderr(w) => w.write_all(buf),
-            Sink::Null => Ok(()),
-            Sink::Boxed(w) => w.write_all(buf),
-            Sink::Fmt(w) => write_fmt_all(w.as_mut(), buf),
-        }
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        match self {
-            Sink::Stdout(w) => w.flush(),
-            Sink::Stderr(w) => w.flush(),
-            Sink::Null => Ok(()),
-            Sink::Boxed(w) => w.flush(),
-            Sink::Fmt(_) => Ok(()),
-        }
-    }
-}
-
-/// Writes raw bytes to a [`fmt::Write`] sink, replacing invalid UTF-8 with U+FFFE.
-fn write_fmt_all(w: &mut dyn fmt::Write, buf: &[u8]) -> io::Result<()> {
-    for chunk in buf.utf8_chunks() {
-        w.write_str(chunk.valid())
-            .map_err(|_| io::ErrorKind::Other)?;
-        if !chunk.invalid().is_empty() {
-            w.write_char('\u{fffe}').map_err(|_| io::ErrorKind::Other)?;
-        }
-    }
-
-    Ok(())
-}
-
-pub struct Writer<'a> {
-    out: Sink<'a>,
+pub struct Writer {
     enable_color: bool,
     max_line_width: usize,
-    /// Rendered output waiting to be written to `out`.
+    /// Rendered output.
     buf: Vec<u8>,
     /// Paragraph buffer.
     paragraph: Vec<u8>,
@@ -92,60 +19,13 @@ pub struct Writer<'a> {
     indentation: Vec<u8>,
 }
 
-impl<'a> Writer<'a> {
-    /// Creates a [`Writer`] that wraps a [`fmt::Write`] implementor.
+impl Writer {
+    /// Creates a new [`Writer`].
     ///
-    /// Can be used to implement [`fmt::Display`] with printing code that uses [`Writer`].
-    pub fn display(f: impl fmt::Write + 'a) -> Self {
-        Self::with_sink(Sink::Fmt(Box::new(f)), false)
-    }
-
-    /// Creates a [`Writer`] that writes to a file descriptor (potentially a terminal).
-    ///
-    /// The provided type's [`io::Write`] implementation is expected to write to the file descriptor
-    /// returned by its [`AsFd`] implementation.
-    ///
-    /// If the environment is configured for automatic colorization, and the file descriptor is a
-    /// terminal, colors will be enabled.
-    pub fn fd(fd: impl Write + IsTerminal + 'a) -> Self {
-        let colors = enable_color(&fd);
-        Self::new(fd, colors)
-    }
-
-    /// Creates a [`Writer`] that writes to stdout.
-    pub(crate) fn stdout() -> Self {
-        let out = io::stdout();
-        let colors = enable_color(&out);
-        Self::with_sink(Sink::Stdout(out), colors)
-    }
-
-    /// Creates a [`Writer`] that writes to stderr.
-    pub(crate) fn stderr() -> Self {
-        let out = io::stderr();
-        let colors = enable_color(&out);
-        Self::with_sink(Sink::Stderr(out), colors)
-    }
-
-    /// Creates a [`Writer`] that discards all output.
-    pub(crate) fn null() -> Self {
-        Self::with_sink(Sink::Null, false)
-    }
-
-    /// Creates a [`Writer`] that writes to an [`io::Write`] implementor that does *not* refer to a
-    /// terminal.
-    ///
-    /// Colors will be disabled.
-    pub fn io(w: impl Write + 'a) -> Self {
-        Self::new(w, false)
-    }
-
-    fn new(out: impl Write + 'a, enable_color: bool) -> Self {
-        Self::with_sink(Sink::Boxed(Box::new(out)), enable_color)
-    }
-
-    fn with_sink(out: Sink<'a>, enable_color: bool) -> Self {
+    /// If `enable_color` is set, ANSI escape sequences are kept in the output; otherwise they are
+    /// stripped.
+    pub(crate) fn new(enable_color: bool) -> Self {
         Self {
-            out,
             enable_color,
             max_line_width: DEFAULT_LINE_WIDTH,
             buf: Vec::new(),
@@ -154,16 +34,24 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// Finishes the output and returns the rendered bytes.
+    ///
+    /// The caller is responsible for writing these bytes to their destination.
+    pub(crate) fn finish(mut self) -> Vec<u8> {
+        self.finish_paragraph();
+        self.buf
+    }
+
+    pub(crate) fn finish_string(self) -> String {
+        String::from_utf8_lossy_owned(self.finish())
+    }
+
     pub fn max_line_width(&self) -> usize {
         self.max_line_width
     }
 
     pub fn set_max_line_width(&mut self, width: usize) {
         self.max_line_width = width;
-    }
-
-    pub fn force_color(&mut self, color: bool) {
-        self.enable_color = color;
     }
 
     pub fn indentation(&self) -> usize {
@@ -267,22 +155,6 @@ impl<'a> Writer<'a> {
             }
         }
     }
-
-    fn write_buffer(&mut self) -> io::Result<()> {
-        self.finish_paragraph();
-        if self.buf.is_empty() {
-            return Ok(());
-        }
-
-        let buf = std::mem::take(&mut self.buf);
-        self.out.write_all(&buf)
-    }
-
-    /// Flushes the buffered output to the sink.
-    pub(crate) fn flush(&mut self) -> io::Result<()> {
-        self.write_buffer()?;
-        self.out.flush()
-    }
 }
 
 fn strip_escapes(input: &[u8], output: &mut Vec<u8>) {
@@ -294,12 +166,6 @@ fn strip_escapes(input: &[u8], output: &mut Vec<u8>) {
             _ if !in_escape => output.push(byte),
             _ => {}
         }
-    }
-}
-
-impl Drop for Writer<'_> {
-    fn drop(&mut self) {
-        self.write_buffer().ok();
     }
 }
 
@@ -394,43 +260,20 @@ impl fmt::Display for Style {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex, PoisonError};
-
     use super::*;
-
-    #[derive(Default, Clone)]
-    struct TestSink(Arc<Mutex<Vec<u8>>>);
-
-    impl Write for TestSink {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .write(buf)
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            self.0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .flush()
-        }
-    }
 
     #[track_caller]
     fn col_check(color: bool, f: impl FnOnce(&mut Writer), raw: &[u8]) {
-        let sink = TestSink::default();
-        let mut w = Writer::new(sink.clone(), color);
+        let mut w = Writer::new(color);
         f(&mut w);
-        w.flush().unwrap();
+        let out = w.finish();
 
-        let guard = sink.0.lock().unwrap();
         assert_eq!(
             raw,
-            guard.as_slice(),
+            out.as_slice(),
             r#"expected "{}", got "{}""#,
             raw.escape_ascii(),
-            guard.as_slice().escape_ascii()
+            out.escape_ascii()
         );
     }
 

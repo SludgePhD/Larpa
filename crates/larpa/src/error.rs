@@ -1,4 +1,5 @@
 use std::{
+    env,
     ffi::OsString,
     fmt,
     io::{self, IsTerminal},
@@ -32,9 +33,9 @@ impl Error {
     pub fn report_and_exit(&self) -> ! {
         let mut reporter = self.reporter();
         if self.is_fatal() {
-            reporter = reporter.stderr();
+            reporter = reporter.output(io::stderr());
         } else {
-            reporter = reporter.stdout();
+            reporter = reporter.output(io::stdout());
         };
         reporter.report_and_exit()
     }
@@ -45,11 +46,12 @@ impl Error {
             error: self,
             color: self.context.color(),
             wrap_width: DEFAULT_LINE_WIDTH,
-            writer: Writer::null(),
+            out: Box::new(io::sink()),
+            colors_supported: false,
         }
     }
 
-    fn report_impl(&self, w: &mut Writer) -> io::Result<()> {
+    fn report_impl(&self, w: &mut Writer) {
         match &self.kind {
             ErrorKind::VersionRequested => {
                 let fmt = self.context.root_desc.0.0.version_formatter;
@@ -64,7 +66,7 @@ impl Error {
                     .desc
                     .help()
                     .with_invocation(&self.context.command_chain)
-                    .write_to(w)?;
+                    .write_to(w);
             }
             _ => {
                 w.write_styled(RED, |w| w.write_str("error"));
@@ -88,8 +90,6 @@ impl Error {
                 w.write_str("\n");
             }
         }
-
-        w.flush()
     }
 
     fn arg(&self, index: usize) -> &ArgumentDesc {
@@ -234,8 +234,9 @@ impl ErrorKind {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.report_impl(&mut Writer::display(f))
-            .map_err(|_| fmt::Error)
+        let mut w = Writer::new(false);
+        self.report_impl(&mut w);
+        f.write_str(&w.finish_string())
     }
 }
 impl std::error::Error for Error {}
@@ -258,7 +259,27 @@ pub struct Reporter<'a> {
     error: &'a Error,
     color: Color,
     wrap_width: usize,
-    writer: Writer<'a>,
+    /// The destination the rendered output is written to.
+    out: Box<dyn Destination + 'a>,
+    /// Whether ANSI colors are supported by `out`.
+    colors_supported: bool,
+}
+
+/// A type-erased output destination.
+///
+/// This is used instead of a `Box<dyn io::Write>` so that `Reporter` needs no type parameter
+/// without forcing the entire `io::Write` vtable (including the vectored methods) to be
+/// monomorphized for the stdio types.
+trait Destination {
+    /// Writes `buf` to the destination and flushes it.
+    fn write_all(&mut self, buf: &[u8]) -> io::Result<()>;
+}
+
+impl<W: io::Write> Destination for W {
+    fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
+        io::Write::write_all(self, buf)?;
+        io::Write::flush(self)
+    }
 }
 
 impl<'a> Reporter<'a> {
@@ -292,8 +313,10 @@ impl<'a> Reporter<'a> {
     /// The provided type has to implement [`IsTerminal`] for automatic colorization to work.
     /// To output to something that does not implement [`IsTerminal`], use [`Reporter::raw_output`].
     pub fn output<W: io::Write + IsTerminal + 'a>(self, w: W) -> Self {
+        let colors = supports_color(&w);
         Self {
-            writer: Writer::fd(w),
+            out: Box::new(w),
+            colors_supported: colors,
             ..self
         }
     }
@@ -304,36 +327,25 @@ impl<'a> Reporter<'a> {
     /// or calling [`Reporter::color`] with [`Color::Always`].
     pub fn raw_output<W: io::Write + 'a>(self, w: W) -> Self {
         Self {
-            writer: Writer::io(w),
-            ..self
-        }
-    }
-
-    /// Writes output to stdout.
-    pub(crate) fn stdout(self) -> Self {
-        Self {
-            writer: Writer::stdout(),
-            ..self
-        }
-    }
-
-    /// Writes output to stderr.
-    pub(crate) fn stderr(self) -> Self {
-        Self {
-            writer: Writer::stderr(),
+            out: Box::new(w),
+            colors_supported: false,
             ..self
         }
     }
 
     /// Reports the error to the configured destination.
     pub fn report(mut self) -> io::Result<()> {
-        match self.color {
-            Color::Never => self.writer.force_color(false),
-            Color::Always => self.writer.force_color(true),
-            _ => {}
-        }
-        self.writer.set_max_line_width(self.wrap_width);
-        self.error.report_impl(&mut self.writer)
+        let enable_color = match self.color {
+            Color::Never => false,
+            Color::Always => true,
+            Color::Auto => self.colors_supported,
+        };
+        let mut w = Writer::new(enable_color);
+        w.set_max_line_width(self.wrap_width);
+        self.error.report_impl(&mut w);
+
+        let out = w.finish();
+        self.out.write_all(&out)
     }
 
     /// Reports the error to the configured destination, and exits the process with an appropriate
@@ -352,4 +364,25 @@ impl<'a> Reporter<'a> {
         self.report().ok();
         process::exit(code);
     }
+}
+
+/// Returns whether ANSI colors should be enabled for output to `fd`.
+pub(crate) fn supports_color<T: IsTerminal>(fd: &T) -> bool {
+    if env::var_os("NO_COLOR").is_some() {
+        return false;
+    }
+
+    if env::var_os("CLICOLOR_FORCE").is_some() {
+        return true;
+    }
+
+    if let Some(term) = env::var_os("TERM")
+        && term == "dumb"
+    {
+        return false;
+    }
+
+    // TODO: check $COLORTERM
+
+    fd.is_terminal()
 }

@@ -68,7 +68,7 @@ impl<'a> Usage<'a> {
             .map(|(i, desc)| (Some(i) == self.highlight_arg, desc))
     }
 
-    pub(crate) fn write_to(&self, w: &mut Writer<'_>) {
+    pub(crate) fn write_to(&self, w: &mut Writer) {
         let argv0 = self
             .invocation
             .unwrap_or(OsStr::new(self.desc.canonical_name()));
@@ -285,9 +285,9 @@ impl<'a> Usage<'a> {
 
 impl fmt::Display for Usage<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut w = Writer::display(f);
+        let mut w = Writer::new(false);
         self.write_to(&mut w);
-        w.flush().map_err(|_| fmt::Error)
+        f.write_str(&w.finish_string())
     }
 }
 
@@ -301,14 +301,12 @@ mod tests {
     use expect_test::{Expect, expect};
 
     fn check<C: Command>(expect: Expect) {
-        let mut out = Vec::new();
-        let mut w = Writer::io(&mut out);
-        w.force_color(true);
+        let mut w = Writer::new(true);
         C::DESC.usage().with_prefix().write_to(&mut w);
-        drop(w);
-        out.push(b'\n');
+        let mut out = w.finish_string();
+        out.push('\n');
 
-        let usage = markup(&str::from_utf8(&out).unwrap());
+        let usage = markup(&out);
         expect.assert_eq(&usage);
     }
 

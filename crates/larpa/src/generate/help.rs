@@ -1,4 +1,4 @@
-use std::{ffi::OsStr, io};
+use std::ffi::OsStr;
 
 use crate::{
     desc::{ArgumentDesc, CommandDesc},
@@ -28,7 +28,7 @@ impl<'a> Help<'a> {
         }
     }
 
-    pub(crate) fn write_to(&self, w: &mut Writer<'_>) -> io::Result<()> {
+    pub(crate) fn write_to(&self, w: &mut Writer) {
         if let Some(desc) = self.desc.description()
             && !desc.trim().is_empty()
         {
@@ -200,8 +200,6 @@ impl<'a> Help<'a> {
         if let Some(license) = self.desc.license() {
             write_field(w, "License", license);
         }
-
-        Ok(())
     }
 }
 
@@ -219,7 +217,7 @@ fn has_arg_desc(arg: &ArgumentDesc) -> bool {
 }
 
 /// Writes the argument's description, including its `[default: ...]` suffix if present.
-fn write_arg_desc(w: &mut Writer<'_>, arg: &ArgumentDesc) {
+fn write_arg_desc(w: &mut Writer, arg: &ArgumentDesc) {
     let desc = arg.description().unwrap_or("");
     let mut lines = desc.split_inclusive('\n');
     let Some(first) = lines.next() else {
@@ -247,7 +245,7 @@ fn write_arg_desc(w: &mut Writer<'_>, arg: &ArgumentDesc) {
     }
 }
 
-fn write_default(w: &mut Writer<'_>, dfl: &str) {
+fn write_default(w: &mut Writer, dfl: &str) {
     w.write_styled(FAINT, |w| {
         w.write_str("[default: ");
         write_multiline(w, dfl);
@@ -255,14 +253,14 @@ fn write_default(w: &mut Writer<'_>, dfl: &str) {
     });
 }
 
-fn write_field(w: &mut Writer<'_>, name: &str, value: &str) {
+fn write_field(w: &mut Writer, name: &str, value: &str) {
     w.write_styled(BOLD, |f| f.write_str(name));
     w.write_str(": ");
     w.write_str(value);
     w.write_str("\n");
 }
 
-fn write_multiline(w: &mut Writer<'_>, text: &str) {
+fn write_multiline(w: &mut Writer, text: &str) {
     let indent = w.indentation();
     let mut first = true;
     for line in text.split_inclusive('\n') {
@@ -285,13 +283,11 @@ mod tests {
     use super::*;
 
     fn check<C: Command>(color: bool, expect: Expect) {
-        let mut out = Vec::new();
-        let mut w = Writer::io(&mut out);
-        w.force_color(color);
-        C::DESC.help().write_to(&mut w).unwrap();
-        drop(w);
+        let mut w = Writer::new(color);
+        C::DESC.help().write_to(&mut w);
+        let out = w.finish_string();
 
-        let usage = markup(&str::from_utf8(&out).unwrap());
+        let usage = markup(&out);
         expect.assert_eq(&usage);
     }
 
