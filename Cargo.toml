@@ -6,7 +6,7 @@ package.edition = "2024"
 package.license = "0BSD"
 package.repository = "https://github.com/SludgePhD/Larpa"
 package.documentation = "https://docs.rs/larpa"
-package.rust-version = "1.91" # (keep in sync with ci.yaml)
+package.rust-version = "1.99" # (keep in sync with ci.yaml)
 
 # keep these versions in sync
 package.version = "0.1.1"
