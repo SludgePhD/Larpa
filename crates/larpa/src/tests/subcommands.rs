@@ -481,12 +481,17 @@ fn top_level_help_flag() {
     }
 
     check_err::<GitWrapper>(
-        ["git", "--help", "status"],
+        ["git", "--help"],
         expect![[r#"
-            <b>git status</b> [--help]
+            <b>git</b> [--help] <b>status</b>|<b>push</b>|<b>pull</b>
 
             <b>OPTIONS</b>:
               <b>    --help</b>  Print help information.
+
+            <b>SUBCOMMANDS</b>:
+              <b>status</b>
+              <b>push</b>
+              <b>pull</b>
         "#]],
     );
 }
@@ -502,12 +507,21 @@ fn help_opt_out() {
         Pull,
     }
 
+    // `no_generate_help` opts out both the parent and subcommand.
     check_err::<Git>(
         ["git", "--help"],
         expect![[r#"
             <red>error</red>: unexpected argument `--help`
 
             <b>usage</b>: <b>git</b> <b>status</b>|<b>push</b>|<b>pull</b>
+        "#]],
+    );
+    check_err::<Git>(
+        ["git", "status", "--help"],
+        expect![[r#"
+            <red>error</red>: unexpected argument `--help`
+
+            <b>usage</b>: <b>git status</b>
         "#]],
     );
 }
