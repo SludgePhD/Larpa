@@ -309,7 +309,7 @@ pub mod variant {
     ///
     /// assert_eq!(
     ///     MyCmd::DESC.usage().to_string(),
-    ///     "cmd subcommand|discovered1|discovered2|...",
+    ///     "cmd [--help] subcommand|discovered1|discovered2|...",
     /// );
     /// ```
     pub const discover: () = ();

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+- `#[derive(Command)]` now generates a working `--help` flag for `enum`s with subcommands,
+  instead of only for the individual subcommands.
+
 ### Breaking Changes
 
 - Argument value types now have to implement `fmt::Display` instead of `Into<Box<dyn Error>>`.

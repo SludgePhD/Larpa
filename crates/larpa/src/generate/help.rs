@@ -532,7 +532,10 @@ mod tests {
             expect![[r#"
                 Lousy ARgument PArser
 
-                <b>subcmds</b> <b>builtin</b>|<b>name</b>|<b>path</b>|<b>desc</b>|<b>both</b>|<b>...</b>
+                <b>subcmds</b> [--help] <b>builtin</b>|<b>name</b>|<b>path</b>|<b>desc</b>|<b>both</b>|<b>...</b>
+
+                <b>OPTIONS</b>:
+                  <b>    --help</b>  Print help information.
 
                 <b>SUBCOMMANDS</b>:
                   <b>builtin</b>

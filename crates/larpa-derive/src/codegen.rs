@@ -113,15 +113,35 @@ impl<'a> Codegen<'a> {
                 }
             };
 
-            // Read the first argument, which must be a subcommand name, and dispatch to that
-            // variant.
+            // An `enum` is parsed like a `struct` with no fields whose argument list only
+            // contains the synthetic `--help` flag, followed by an implicit required subcommand.
+            // This gives `--help` on the containing command itself and preserves the usual
+            // ordering of flags before the subcommand.
             quote! {
-                let __cmd = match __cx.next(__p)? {
-                    #private::RawArg::Value(__cmd) => __cmd,
-                    _ => return #private::Err(__cx.err_missing_subcommand()),
+                let mut __subcmd: #private::Option<Self> = #private::None;
+                let mut __set = |_: &_, _: &_, _| #private::Ok(());
+                let mut __parse_subcommand = |
+                    __cmd: &#private::OsStr,
+                    __cx: &#private::Context,
+                    __p: &mut #private::ParseState,
+                | -> #private::Result<()> {
+                    __subcmd = #private::Some(
+                        <Self as #private::Subcommands>::dispatch(__cmd, __cx, __p)?
+                    );
+                    #private::Ok(())
                 };
 
-                <Self as #private::Subcommands>::dispatch(__cmd, __cx, __p)
+                #private::parse_command_args(
+                    __cx,
+                    __p,
+                    &mut __set,
+                    #private::Some(&mut __parse_subcommand),
+                )?;
+
+                match __subcmd {
+                    #private::Some(__cmd) => #private::Ok(__cmd),
+                    #private::None => #private::Err(__cx.err_missing_subcommand()),
+                }
             }
         } else {
             // structs don't require initial dispatch, we can just parse their only variant
@@ -488,9 +508,17 @@ impl<'a> Codegen<'a> {
                 None => quote!(#private::version::default_formatter),
             };
 
+            let args = match &self.input.enum_help_arg {
+                Some(arg) => {
+                    let arg = self.build_arg_desc(arg);
+                    quote!(&[#arg])
+                }
+                None => quote!(&[]),
+            };
+
             quote! {
                 version_formatter: #version_formatter,
-                args: &[],
+                args: #args,
                 real_arg_count: 0,
                 subcommand_optional: false,
                 subcommands: #private::Some(&<Self as #private::Subcommands>::ENUM_DESC),

@@ -413,7 +413,7 @@ mod tests {
         }
 
         check::<Git>(expect![[r#"
-            <b>usage</b>: <b>git</b> <b>push</b>|<b>pull</b>|<b>commit</b>
+            <b>usage</b>: <b>git</b> [--help] <b>push</b>|<b>pull</b>|<b>commit</b>
         "#]]);
 
         #[derive(Command)]
@@ -458,7 +458,7 @@ mod tests {
         }
 
         check::<OnlyFallback>(expect![[r#"
-            <b>usage</b>: <b>fallback-cmd</b> <b>...</b>
+            <b>usage</b>: <b>fallback-cmd</b> [--help] <b>...</b>
         "#]]);
 
         #[derive(Command)]
@@ -472,7 +472,7 @@ mod tests {
         }
 
         check::<Cmd>(expect![[r#"
-            <b>usage</b>: <b>cmd</b> <b>list</b>|<b>status</b>|<b>...</b>
+            <b>usage</b>: <b>cmd</b> [--help] <b>list</b>|<b>status</b>|<b>...</b>
         "#]]);
 
         #[derive(Command)]
