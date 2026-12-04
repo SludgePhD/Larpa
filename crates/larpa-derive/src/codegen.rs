@@ -94,7 +94,7 @@ impl<'a> Codegen<'a> {
 
                     fn dispatch(
                         __cmd: &#private::OsStr,
-                        __cx: &#private::Context,
+                        __cx: &mut #private::Context,
                         __p: &mut #private::ParseState,
                     ) -> #private::Result<Self> {
                         match #private::find_subcommand(
@@ -102,7 +102,8 @@ impl<'a> Codegen<'a> {
                             __cmd,
                         ) {
                             #private::Some((__idx, __desc)) => {
-                                let __cx = &__cx.for_subcommand(__cmd, __desc);
+                                let mut __subcx = __cx.for_subcommand(__cmd, __desc);
+                                let __cx = &mut __subcx;
                                 match __idx {
                                     #(#arms)*
                                     _ => unreachable!("subcommand index out of bounds"),
@@ -120,10 +121,10 @@ impl<'a> Codegen<'a> {
             // ordering of flags before the subcommand.
             quote! {
                 let mut __subcmd: #private::Option<Self> = #private::None;
-                let mut __set = |_: &_, _: &_, _| #private::Ok(());
+                let mut __set = |_: &mut _, _: &_, _| #private::Ok(());
                 let mut __parse_subcommand = |
                     __cmd: &#private::OsStr,
-                    __cx: &#private::Context,
+                    __cx: &mut #private::Context,
                     __p: &mut #private::ParseState,
                 | -> #private::Result<()> {
                     __subcmd = #private::Some(
@@ -133,7 +134,7 @@ impl<'a> Codegen<'a> {
                 };
 
                 #private::parse_command_args(
-                    __cx,
+                    &mut *__cx,
                     __p,
                     &mut __set,
                     #private::Some(&mut __parse_subcommand),
@@ -167,7 +168,7 @@ impl<'a> Codegen<'a> {
                 #[test]
                 fn #test_name() {
                     use #private::prelude::*;
-                    let __cx = &#private::dummy_context();
+                    let __cx = &mut #private::dummy_context();
                     #content
                 }
             }
@@ -182,7 +183,7 @@ impl<'a> Codegen<'a> {
                 use #private::prelude::*;
 
                 impl #private::CommandInternal for #ident {
-                    fn parse(__cx: &#private::Context, __p: &mut #private::ParseState) -> #private::Result<Self> {
+                    fn parse(__cx: &mut #private::Context, __p: &mut #private::ParseState) -> #private::Result<Self> {
                         {
                             #ancillary
                         }
@@ -268,15 +269,15 @@ impl<'a> Codegen<'a> {
 
                 let insert = if arg.wrapper_type == Some(WrapperType::Vec) {
                     quote! {
-                        let __value = (&&&&#private::Converter::<#inner_ty>::new(__cx))
-                            .convert(__raw)
+                        let __value = (&&&&#private::Converter::<#inner_ty>::new())
+                            .convert(__raw, __cx)
                             .map_err(|e| __cx.err_value(e, __arg))?;
                         #name.push(__value);
                     }
                 } else {
                     quote! {
-                        let __value = (&&&&#private::Converter::<#inner_ty>::new(__cx))
-                            .convert(__raw)
+                        let __value = (&&&&#private::Converter::<#inner_ty>::new())
+                            .convert(__raw, __cx)
                             .map_err(|e| __cx.err_value(e, __arg))?;
                         if #name.is_some() {
                             return #private::Err(__cx.err_duplicate(__arg));
@@ -299,12 +300,12 @@ impl<'a> Codegen<'a> {
 
         let setter_decl = if user_args.is_empty() {
             quote! {
-                let mut __set = |_: &_, _: &_, _| #private::Ok(());
+                let mut __set = |_: &mut _, _: &_, _| #private::Ok(());
             }
         } else {
             quote! {
                 let mut __set = |
-                    __cx: &#private::Context,
+                    __cx: &mut #private::Context,
                     __raw: &#private::OsStr,
                     __arg: usize
                 | -> ::core::result::Result<(), #private::Error> {
@@ -324,7 +325,7 @@ impl<'a> Codegen<'a> {
                     let mut #field: #private::Option<#ty> = #private::None;
                 },
                 quote! {
-                    #private::Some(&mut |__cmd: &#private::OsStr, __cx: &#private::Context, __p: &mut #private::ParseState| -> #private::Result<()> {
+                    #private::Some(&mut |__cmd: &#private::OsStr, __cx: &mut #private::Context, __p: &mut #private::ParseState| -> #private::Result<()> {
                         #field = #private::Some(<#ty as #private::Subcommands>::dispatch(__cmd, __cx, __p)?);
                         #private::Ok(())
                     })
@@ -407,8 +408,8 @@ impl<'a> Codegen<'a> {
                                 // the target type, using the same value conversion path as
                                 // command-line arguments.
                                 unit_test.extend(quote! {
-                                    (&&&&#private::Converter::<#ty>::new(__cx))
-                                        .convert(#private::OsStr::new(#s))
+                                    (&&&&#private::Converter::<#ty>::new())
+                                        .convert(#private::OsStr::new(#s), __cx)
                                         .unwrap();
                                 });
 
@@ -417,8 +418,8 @@ impl<'a> Codegen<'a> {
                                 quote! {
                                     match #slot {
                                         #private::Some(__value) => __value,
-                                        #private::None => (&&&&#private::Converter::<#ty>::new(__cx))
-                                            .convert(#private::OsStr::new(#s))
+                                        #private::None => (&&&&#private::Converter::<#ty>::new())
+                                            .convert(#private::OsStr::new(#s), &mut *__cx)
                                             .map_err(|e| __cx.err_value(e, #idx))?,
                                     }
                                 }

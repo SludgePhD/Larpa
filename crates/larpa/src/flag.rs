@@ -2,24 +2,24 @@ use crate::private::Context;
 
 pub trait Sealed {}
 pub trait FlagInternal: Flag {
-    fn set(&mut self, _cx: &Context);
+    fn set(&mut self, _cx: &mut Context);
 }
 
 #[diagnostic::on_unimplemented(message = "`{Self}` cannot be used as the target of `inverse_of`")]
 pub trait InvertibleFlag: Flag {
-    fn unset(&mut self, _cx: &Context);
+    fn unset(&mut self, _cx: &mut Context);
 }
 
 impl Sealed for bool {}
 impl FlagInternal for bool {
     #[inline]
-    fn set(&mut self, _cx: &Context) {
+    fn set(&mut self, _cx: &mut Context) {
         *self = true;
     }
 }
 impl InvertibleFlag for bool {
     #[inline]
-    fn unset(&mut self, _cx: &Context) {
+    fn unset(&mut self, _cx: &mut Context) {
         *self = false;
     }
 }
@@ -27,13 +27,13 @@ impl InvertibleFlag for bool {
 impl Sealed for Option<bool> {}
 impl FlagInternal for Option<bool> {
     #[inline]
-    fn set(&mut self, _cx: &Context) {
+    fn set(&mut self, _cx: &mut Context) {
         *self = Some(true);
     }
 }
 impl InvertibleFlag for Option<bool> {
     #[inline]
-    fn unset(&mut self, _cx: &Context) {
+    fn unset(&mut self, _cx: &mut Context) {
         *self = Some(false);
     }
 }
@@ -79,13 +79,13 @@ macro_rules! impl_ints {
             impl Sealed for $int {}
             impl FlagInternal for $int {
                 #[inline]
-                fn set(&mut self, _cx: &Context) {
+                fn set(&mut self, _cx: &mut Context) {
                     *self = self.saturating_add(1);
                 }
             }
             impl InvertibleFlag for $int {
                 #[inline]
-                fn unset(&mut self, _cx: &Context) {
+                fn unset(&mut self, _cx: &mut Context) {
                     *self = self.saturating_sub(1);
                 }
             }

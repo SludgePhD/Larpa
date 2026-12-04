@@ -20,65 +20,76 @@ pub type ValueError = String;
 pub trait ArgValue: Sized {
     const CHOICES: &[&str] = &[];
     type Error: fmt::Display;
-    fn parse(s: &OsStr, cx: &Context) -> Result<Self, Self::Error>;
+    fn parse(s: &OsStr, cx: &mut Context) -> Result<Self, Self::Error>;
 }
 
-pub struct Converter<'a, T> {
-    cx: &'a Context,
+pub struct Converter<T> {
     _p: PhantomData<T>,
 }
 
-impl<'a, T> Converter<'a, T> {
+impl<T> Converter<T> {
     #[inline]
-    pub fn new(cx: &'a Context) -> Self {
-        Self {
-            cx,
-            _p: PhantomData,
-        }
+    pub fn new() -> Self {
+        Self { _p: PhantomData }
+    }
+}
+
+impl<T> Copy for Converter<T> {}
+impl<T> Clone for Converter<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Default for Converter<T> {
+    #[inline]
+    fn default() -> Self {
+        Self::new()
     }
 }
 
 pub trait ViaArgValue<T> {
-    fn convert(self, s: &OsStr) -> Result<T, ValueError>;
+    fn convert(self, s: &OsStr, cx: &mut Context) -> Result<T, ValueError>;
 }
 pub trait ViaTryFromOsStr<T> {
-    fn convert(self, s: &OsStr) -> Result<T, ValueError>;
+    fn convert(self, s: &OsStr, cx: &mut Context) -> Result<T, ValueError>;
 }
 pub trait ViaTryFromStr<T> {
-    fn convert(self, s: &OsStr) -> Result<T, ValueError>;
+    fn convert(self, s: &OsStr, cx: &mut Context) -> Result<T, ValueError>;
 }
 pub trait ViaFromStr<T> {
-    fn convert(self, s: &OsStr) -> Result<T, ValueError>;
+    fn convert(self, s: &OsStr, cx: &mut Context) -> Result<T, ValueError>;
 }
 
 // ArgValue
-impl<T> ViaArgValue<T> for &&&&Converter<'_, T>
+impl<T> ViaArgValue<T> for &&&&Converter<T>
 where
     T: ArgValue<Error: fmt::Display>,
 {
-    fn convert(self, s: &OsStr) -> Result<T, ValueError> {
+    fn convert(self, s: &OsStr, cx: &mut Context) -> Result<T, ValueError> {
         hit!(via_arg_value);
-        T::parse(s, self.cx).map_err(|e| e.to_string())
+        T::parse(s, cx).map_err(|e| e.to_string())
     }
 }
 
 // TryFrom<&OsStr>
-impl<T> ViaTryFromOsStr<T> for &&&Converter<'_, T>
+impl<T> ViaTryFromOsStr<T> for &&&Converter<T>
 where
     T: for<'a> TryFrom<&'a OsStr, Error: fmt::Display>,
 {
-    fn convert(self, s: &OsStr) -> Result<T, ValueError> {
+    fn convert(self, s: &OsStr, _cx: &mut Context) -> Result<T, ValueError> {
         hit!(via_try_from_osstr);
         T::try_from(s).map_err(|e| e.to_string())
     }
 }
 
 // TryFrom<&str>
-impl<T> ViaTryFromStr<T> for &&Converter<'_, T>
+impl<T> ViaTryFromStr<T> for &&Converter<T>
 where
     T: for<'a> TryFrom<&'a str, Error: fmt::Display>,
 {
-    fn convert(self, s: &OsStr) -> Result<T, ValueError> {
+    fn convert(self, s: &OsStr, _cx: &mut Context) -> Result<T, ValueError> {
         hit!(via_try_from_str);
         let s = str::from_utf8(s.as_encoded_bytes()).map_err(|e| e.to_string())?;
         T::try_from(s).map_err(|e| e.to_string())
@@ -86,21 +97,21 @@ where
 }
 
 // FromStr
-impl<T> ViaFromStr<T> for &Converter<'_, T>
+impl<T> ViaFromStr<T> for &Converter<T>
 where
     T: FromStr<Err: fmt::Display>,
 {
-    fn convert(self, s: &OsStr) -> Result<T, ValueError> {
+    fn convert(self, s: &OsStr, _cx: &mut Context) -> Result<T, ValueError> {
         hit!(via_from_str);
         let s = str::from_utf8(s.as_encoded_bytes()).map_err(|e| e.to_string())?;
         T::from_str(s).map_err(|e| e.to_string())
     }
 }
 
-impl<T> Converter<'_, T> {
+impl<T> Converter<T> {
     // This fallback method exists for diagnostic purposes only. It is called when none of the
     // specialization traits above apply, and uses `#[on_unimplemented]` to provide better diagnostics.
-    pub fn convert(self, _: &OsStr) -> Result<T, ValueError>
+    pub fn convert(self, _: &OsStr, _: &mut Context) -> Result<T, ValueError>
     where
         T: NoArgValue,
     {
@@ -124,16 +135,17 @@ mod tests {
     use super::*;
 
     macro_rules! convert {
-        ($s:expr => $ty:ty) => {
-            (&&&&Converter::<$ty>::new(&Context::dummy())).convert(OsStr::new($s))
-        };
+        ($s:expr => $ty:ty) => {{
+            let mut cx = Context::dummy();
+            (&&&&Converter::<$ty>::new()).convert(OsStr::new($s), &mut cx)
+        }};
     }
 
     #[derive(Debug, PartialEq, Eq)]
     struct ArgVal;
     impl ArgValue for ArgVal {
         type Error = String;
-        fn parse(_s: &OsStr, _cx: &Context) -> Result<Self, Self::Error> {
+        fn parse(_s: &OsStr, _cx: &mut Context) -> Result<Self, Self::Error> {
             Ok(ArgVal)
         }
     }

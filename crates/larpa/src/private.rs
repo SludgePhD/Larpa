@@ -51,7 +51,6 @@ pub fn dummy_context() -> Context {
 /// method on [`Context`] instead.
 pub trait ContextExt {
     fn for_subcommand(&self, invoked_name: &OsStr, desc: CommandDesc) -> Context;
-    fn next(&self, p: &mut ParseState) -> Result<RawArg<'_>>;
     fn drain(&self, cmd: &OsStr, p: &mut ParseState) -> Vec<OsString>;
     fn err_missing_subcommand(&self) -> Error;
     fn err_missing_arg(&self, index: usize) -> Error;
@@ -73,21 +72,10 @@ impl ContextExt for Context {
             command_chain,
             desc,
             root_desc: self.root_desc.clone(),
-            color: self.color.clone(),
-            verbosity: self.verbosity.clone(),
-            version_requested: self.version_requested.clone(),
-            help_requested: self.help_requested.clone(),
-        }
-    }
-
-    #[inline]
-    fn next(&self, p: &mut ParseState) -> Result<RawArg<'_>> {
-        match p.peek_next(self.chunks()) {
-            Ok((arg, state)) => {
-                *p = state;
-                Ok(arg)
-            }
-            Err(e) => Err(self.err(e)),
+            color: self.color,
+            verbosity: self.verbosity,
+            version_requested: self.version_requested,
+            help_requested: self.help_requested,
         }
     }
 
@@ -128,7 +116,7 @@ impl ContextExt for Context {
 }
 
 pub trait CommandInternal: Sized {
-    fn parse(cx: &Context, p: &mut ParseState) -> Result<Self>;
+    fn parse(cx: &mut Context, p: &mut ParseState) -> Result<Self>;
 }
 
 #[diagnostic::on_unimplemented(
@@ -139,7 +127,7 @@ pub trait Subcommands: Sized {
     const ENUM_DESC: SubcommandEnumDesc;
 
     /// Parses the subcommand `cmd`.
-    fn dispatch(cmd: &OsStr, cx: &Context, p: &mut ParseState) -> Result<Self>;
+    fn dispatch(cmd: &OsStr, cx: &mut Context, p: &mut ParseState) -> Result<Self>;
 }
 
 /// Looks up a subcommand by name.

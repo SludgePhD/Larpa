@@ -21,6 +21,7 @@ use std::ffi::OsStr;
 use crate::{
     Context, Error,
     desc::ArgumentDesc,
+    error::ErrorKind,
     private::{ArgSource, Result},
     raw_parser::{ParseState, RawArg},
 };
@@ -32,20 +33,22 @@ use crate::{
 ///
 /// Implementations are generated as closures capturing the typed slot locals;
 /// they are passed as a trait object so that [`parse_command_args`] stays non-generic.
-pub type SetArg<'a> = dyn FnMut(&Context, &OsStr, usize) -> Result<(), Error> + 'a;
+pub type SetArg<'a> = dyn FnMut(&mut Context, &OsStr, usize) -> Result<(), Error> + 'a;
 
 /// A callback that parses a nested subcommand and stores the result in the generated slot.
-pub type ParseSubcommand<'a> = dyn FnMut(&OsStr, &Context, &mut ParseState) -> Result<()> + 'a;
+pub type ParseSubcommand<'a> = dyn FnMut(&OsStr, &mut Context, &mut ParseState) -> Result<()> + 'a;
 
 #[inline(never)]
 pub fn parse_command_args(
-    cx: &Context,
+    cx: &mut Context,
     p: &mut ParseState,
     set: &mut SetArg<'_>,
     parse_subcommand: Option<&mut ParseSubcommand<'_>>,
 ) -> Result<()> {
-    let desc = cx.command_desc();
+    let desc = cx.command_desc().clone();
     let args = desc.args();
+    // Clone the `Rc` so that we can borrow from the raw arguments.
+    let chunks = cx.chunks().clone();
 
     let mut next_positional = args
         .iter()
@@ -53,27 +56,39 @@ pub fn parse_command_args(
         .filter(|(_, arg)| arg.is_positional())
         .peekable();
     loop {
-        match cx.next(p)? {
-            RawArg::Short(short) => {
-                let idx = match args.iter().position(|arg| arg.short() == Some(short)) {
-                    Some(idx) => idx,
-                    None => return Err(cx.err_unexpected(RawArg::Short(short))),
-                };
-                let raw = if args[idx].takes_value() {
-                    Some(cx.value(p, idx)?)
-                } else {
-                    cx.no_value(p, idx)?;
-                    None
-                };
-                handle_arg(cx, set, &args[idx], idx, raw)?;
+        let arg = match p.peek_next(&chunks) {
+            Ok((arg, state)) => {
+                *p = state;
+                arg
             }
-            RawArg::Long(long) => {
-                let idx = match args.iter().position(|arg| arg.long() == Some(long)) {
-                    Some(idx) => idx,
-                    None => return Err(cx.err_unexpected(RawArg::Long(long))),
+            Err(e) => return Err(cx.err(e)),
+        };
+
+        match arg {
+            RawArg::Short(_) | RawArg::Long(_) => {
+                let idx = match arg {
+                    RawArg::Short(short) => {
+                        match args.iter().position(|arg| arg.short() == Some(short)) {
+                            Some(idx) => idx,
+                            None => return Err(cx.err_unexpected(RawArg::Short(short))),
+                        }
+                    }
+                    RawArg::Long(long) => {
+                        match args.iter().position(|arg| arg.long() == Some(long)) {
+                            Some(idx) => idx,
+                            None => return Err(cx.err_unexpected(RawArg::Long(long))),
+                        }
+                    }
+                    _ => unreachable!(),
                 };
                 let raw = if args[idx].takes_value() {
-                    Some(cx.value(p, idx)?)
+                    match p.peek_value(&chunks) {
+                        Some((val, state)) => {
+                            *p = state;
+                            Some(val)
+                        }
+                        None => return Err(cx.err(ErrorKind::MissingArgValue(idx))),
+                    }
                 } else {
                     cx.no_value(p, idx)?;
                     None
@@ -106,7 +121,7 @@ pub fn parse_command_args(
 /// Handles one occurrence of the argument at `idx`.
 #[inline(never)]
 fn handle_arg(
-    cx: &Context,
+    cx: &mut Context,
     set: &mut SetArg<'_>,
     desc: &ArgumentDesc,
     idx: usize,
@@ -115,7 +130,7 @@ fn handle_arg(
     // We handle the auto-generated `--help` flag here to reduce code size.
     match desc.0.source {
         ArgSource::AutoHelp => {
-            cx.help_requested.set(true);
+            cx.help_requested = true;
             return Ok(());
         }
         ArgSource::User => {}

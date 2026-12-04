@@ -106,6 +106,8 @@
 //! This is done to allow lossless conversion from the [`OsStr`] command-line arguments to
 //! destination types like [`OsString`] or [`PathBuf`].
 //!
+//! [`OsStr`]: std::ffi::OsStr
+//!
 //! Note that *all* of these conversions require that the associated `Error` type implements
 //! `Display`, so that the error can be shown to the user.
 //!
@@ -226,13 +228,7 @@ pub mod types;
 mod value;
 mod writer;
 
-use std::{
-    cell::Cell,
-    env,
-    ffi::{OsStr, OsString},
-    path::PathBuf,
-    rc::Rc,
-};
+use std::{env, ffi::OsString, path::PathBuf, rc::Rc};
 
 #[cfg(docsrs)]
 #[doc(cfg(docsrs))]
@@ -314,9 +310,9 @@ pub trait Command: private::CommandInternal + Sized {
             Some(basename) => basename.to_os_string(),
             None => argv0.into_os_string(),
         };
-        let cx = Context::new(args.collect(), invocation, Self::DESC);
+        let mut cx = Context::new(args.collect(), invocation, Self::DESC);
         let mut state = ParseState::default();
-        Self::parse(&cx, &mut state)
+        Self::parse(&mut cx, &mut state)
     }
 }
 
@@ -338,10 +334,10 @@ pub struct Context {
     pub(crate) command_chain: OsString,
     pub(crate) desc: CommandDesc,
     pub(crate) root_desc: CommandDesc,
-    pub(crate) color: Cell<Color>,
-    pub(crate) verbosity: Cell<Verbosity>,
-    pub(crate) version_requested: Cell<bool>,
-    pub(crate) help_requested: Cell<bool>,
+    pub(crate) color: Color,
+    pub(crate) verbosity: Verbosity,
+    pub(crate) version_requested: bool,
+    pub(crate) help_requested: bool,
 }
 
 impl Context {
@@ -351,10 +347,10 @@ impl Context {
             command_chain: invocation,
             desc: desc.clone(),
             root_desc: desc,
-            color: Cell::new(Color::Auto),
-            verbosity: Cell::new(Verbosity::ZERO),
-            version_requested: Cell::new(false),
-            help_requested: Cell::new(false),
+            color: Color::Auto,
+            verbosity: Verbosity::ZERO,
+            version_requested: false,
+            help_requested: false,
         }
     }
 
@@ -391,7 +387,7 @@ impl Context {
     /// line, this value is set to the value on the command line.
     #[inline]
     pub fn color(&self) -> Color {
-        self.color.get()
+        self.color
     }
 
     /// Returns the current [`Verbosity`] level.
@@ -403,7 +399,7 @@ impl Context {
     /// [`inverse_of`]: crate::attrs::field::inverse_of
     #[inline]
     pub fn verbosity(&self) -> Verbosity {
-        self.verbosity.get()
+        self.verbosity
     }
 
     /// Returns the [`CommandDesc`] of the subcommand currently being parsed.
@@ -421,26 +417,16 @@ impl Context {
         }
     }
 
-    fn chunks(&self) -> &[OsString] {
+    pub(crate) fn chunks(&self) -> &Rc<[OsString]> {
         &self.chunks
     }
 
     fn version_requested(&self) -> bool {
-        self.version_requested.get()
+        self.version_requested
     }
 
     fn help_requested(&self) -> bool {
-        self.help_requested.get()
-    }
-
-    fn value(&self, p: &mut ParseState, argidx: usize) -> Result<&OsStr> {
-        match p.peek_value(self.chunks()) {
-            Some((val, state)) => {
-                *p = state;
-                Ok(val)
-            }
-            None => Err(self.err(ErrorKind::MissingArgValue(argidx))),
-        }
+        self.help_requested
     }
 
     fn no_value(&self, p: &ParseState, argidx: usize) -> Result<()> {
@@ -448,16 +434,6 @@ impl Context {
             return Err(self.err(ErrorKind::UnexpectedArgValue(argidx)));
         }
         Ok(())
-    }
-
-    fn next(&self, p: &mut ParseState) -> Result<RawArg<'_>> {
-        match p.peek_next(self.chunks()) {
-            Ok((arg, state)) => {
-                *p = state;
-                Ok(arg)
-            }
-            Err(e) => Err(self.err(e)),
-        }
     }
 
     fn err_unexpected(&self, arg: RawArg<'_>) -> Error {

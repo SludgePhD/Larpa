@@ -86,29 +86,24 @@ pub mod top_level {
 
     /// **`#[larpa(version_formatter = "custom_fmt")]`** sets a custom version formatter.
     ///
-    /// This can be used for verbose `--version` output that includes the versions of important
-    /// native libraries, or the commit hash.
+    /// The formatter is invoked when a [`PrintVersion`] flag is passed by the user.
+    /// The default formatter will simply print the program name and version string from the
+    /// command metadata.
     ///
-    /// Note that the version formatter is different from the version string: The version string
-    /// is intended to just be a short string that uniquely identifies a release of the program,
-    /// while the job of the formatter is to display the `--version` output to the user (typically
-    /// making use of the version string).
-    ///
-    /// The version *string* may also be used to generate a man page or external completion script,
-    /// while the version *formatter* is typically only used to print the `--version` output on the
-    /// command line.
+    /// [`PrintVersion`]: crate::types::PrintVersion
     ///
     /// `"custom_fmt"` must be the path to a function with the following signature:
     ///
     /// ```
+    /// # use larpa::Command;
+    /// # #[derive(Command)]
+    /// # #[larpa(version_formatter = "custom_fmt")]
+    /// # struct MyCmd;
     /// fn custom_fmt(cx: &larpa::Context) -> String {
     ///     // ...
     /// #   String::new()
     /// }
     /// ```
-    ///
-    /// If this attribute is omitted, the default formatter is used, which will simply output the
-    /// command name and version string from the command metadata.
     ///
     /// # Example
     ///
@@ -119,7 +114,7 @@ pub mod top_level {
     /// use larpa::types::{Verbosity, PrintVersion};
     ///
     /// #[derive(Debug, Command)]
-    /// #[larpa(version_formatter = "version")]
+    /// #[larpa(version_formatter = "format_version")]
     /// struct MyCmd {
     ///     #[larpa(flag, name = ["-V", "--version"])]
     ///     version: PrintVersion,
@@ -128,7 +123,7 @@ pub mod top_level {
     ///     verbosity: Verbosity,
     /// }
     ///
-    /// fn version(cx: &Context) -> String {
+    /// fn format_version(cx: &Context) -> String {
     ///     if cx.verbosity() > 0 {
     ///         "verbose version".into()
     ///     } else {

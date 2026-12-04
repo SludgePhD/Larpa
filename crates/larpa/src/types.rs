@@ -50,7 +50,7 @@ impl ArgValue for Color {
 
     type Error = InvalidColor;
 
-    fn parse(s: &OsStr, cx: &Context) -> Result<Self, Self::Error> {
+    fn parse(s: &OsStr, cx: &mut Context) -> Result<Self, Self::Error> {
         let color = match s.as_encoded_bytes() {
             b"never" => Self::Never,
             b"auto" => Self::Auto,
@@ -58,7 +58,7 @@ impl ArgValue for Color {
             _ => return Err(InvalidColor { _p: () }),
         };
 
-        cx.color.set(color);
+        cx.color = color;
         Ok(color)
     }
 }
@@ -121,16 +121,16 @@ impl PartialOrd<i32> for Verbosity {
 impl flag::Sealed for Verbosity {}
 impl flag::FlagInternal for Verbosity {
     #[inline]
-    fn set(&mut self, cx: &Context) {
+    fn set(&mut self, cx: &mut Context) {
         self.0 = self.0.saturating_add(1);
-        cx.verbosity.set(*self);
+        cx.verbosity = *self;
     }
 }
 impl flag::InvertibleFlag for Verbosity {
     #[inline]
-    fn unset(&mut self, cx: &Context) {
+    fn unset(&mut self, cx: &mut Context) {
         self.0 = self.0.saturating_sub(1);
-        cx.verbosity.set(*self);
+        cx.verbosity = *self;
     }
 }
 impl Flag for Verbosity {}
@@ -165,8 +165,8 @@ pub struct PrintVersion;
 impl flag::Sealed for PrintVersion {}
 impl flag::FlagInternal for PrintVersion {
     #[inline]
-    fn set(&mut self, cx: &Context) {
-        cx.version_requested.set(true);
+    fn set(&mut self, cx: &mut Context) {
+        cx.version_requested = true;
     }
 }
 impl Flag for PrintVersion {}
@@ -197,8 +197,8 @@ pub struct PrintHelp;
 impl flag::Sealed for PrintHelp {}
 impl flag::FlagInternal for PrintHelp {
     #[inline]
-    fn set(&mut self, cx: &Context) {
-        cx.help_requested.set(true);
+    fn set(&mut self, cx: &mut Context) {
+        cx.help_requested = true;
     }
 }
 impl Flag for PrintHelp {}
