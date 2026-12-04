@@ -1,0 +1,3 @@
+#!/bin/sh
+
+echo "cmd-valid is a valid external subcommand"

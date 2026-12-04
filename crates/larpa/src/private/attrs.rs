@@ -259,7 +259,7 @@ pub mod variant {
     /// ```
     ///
     /// If the argument is omitted, the default subcommand discovery function is used.
-    /// It will search all directories in `$PATH` for executable files that start with `name-`,
+    /// It will search all directories in `$PATH` for files that start with `name-`,
     /// where `name` is [`CommandDesc::canonical_name`].
     ///
     /// The discovered subcommands will be displayed in the generated help and usage output.

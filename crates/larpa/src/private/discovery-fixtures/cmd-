@@ -1,0 +1,4 @@
+#!/bin/sh
+
+echo "empty subcommand name should not be accepted"
+exit 1

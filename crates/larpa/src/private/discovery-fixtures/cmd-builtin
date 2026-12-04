@@ -1,0 +1,4 @@
+#!/bin/sh
+
+echo "cmd-builtin shadows a builtin subcommand and should not be listed"
+exit 1
