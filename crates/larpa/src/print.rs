@@ -1,10 +1,33 @@
-use std::io::{self, IsTerminal};
+use std::{
+    env,
+    io::{self, IsTerminal},
+};
 
 use crate::{
-    error::supports_color,
     types::Color,
     writer::{DEFAULT_LINE_WIDTH, Writer},
 };
+
+/// Returns whether ANSI colors should be enabled for output to `fd`.
+pub(crate) fn colors_supported<T: IsTerminal>(fd: &T) -> bool {
+    if env::var_os("NO_COLOR").is_some() {
+        return false;
+    }
+
+    if env::var_os("CLICOLOR_FORCE").is_some() {
+        return true;
+    }
+
+    if let Some(term) = env::var_os("TERM")
+        && term == "dumb"
+    {
+        return false;
+    }
+
+    // TODO: check $COLORTERM
+
+    fd.is_terminal()
+}
 
 /// A type-erased output destination.
 ///
@@ -77,7 +100,7 @@ impl<'a> Printer<'a> {
     /// The provided type has to implement [`IsTerminal`] for automatic colorization to work.
     /// To output to something that does not implement [`IsTerminal`], use [`Printer::write_raw`].
     pub fn write<W: io::Write + IsTerminal + 'a>(&self, mut w: W) -> io::Result<()> {
-        let colors = supports_color(&w);
+        let colors = colors_supported(&w);
         self.write_impl(&mut w, colors)
     }
 

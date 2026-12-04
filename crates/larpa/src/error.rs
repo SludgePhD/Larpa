@@ -1,5 +1,4 @@
 use std::{
-    env,
     ffi::OsString,
     fmt,
     io::{self, IsTerminal},
@@ -10,7 +9,7 @@ use std::{
 use crate::{
     Context,
     desc::ArgumentDesc,
-    print::{Destination, Printee, Printer},
+    print::{Destination, Printee, Printer, colors_supported},
     types::Color,
     writer::{ITALIC, RED, RESET, Writer, YELLOW},
 };
@@ -305,10 +304,10 @@ impl<'a> Reporter<'a> {
     /// The provided type has to implement [`IsTerminal`] for automatic colorization to work.
     /// To output to something that does not implement [`IsTerminal`], use [`Reporter::raw_output`].
     pub fn output<W: io::Write + IsTerminal + 'a>(self, w: W) -> Self {
-        let colors = supports_color(&w);
+        let colors_supported = colors_supported(&w);
         Self {
             out: Box::new(w),
-            colors_supported: colors,
+            colors_supported,
             ..self
         }
     }
@@ -343,27 +342,6 @@ impl<'a> Reporter<'a> {
         self.report().ok();
         process::exit(code);
     }
-}
-
-/// Returns whether ANSI colors should be enabled for output to `fd`.
-pub(crate) fn supports_color<T: IsTerminal>(fd: &T) -> bool {
-    if env::var_os("NO_COLOR").is_some() {
-        return false;
-    }
-
-    if env::var_os("CLICOLOR_FORCE").is_some() {
-        return true;
-    }
-
-    if let Some(term) = env::var_os("TERM")
-        && term == "dumb"
-    {
-        return false;
-    }
-
-    // TODO: check $COLORTERM
-
-    fd.is_terminal()
 }
 
 #[cfg(test)]
