@@ -365,3 +365,15 @@ pub(crate) fn supports_color<T: IsTerminal>(fd: &T) -> bool {
 
     fd.is_terminal()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_send_sync() {
+        fn assert<T: Send + Sync>() {}
+
+        assert::<Error>();
+    }
+}

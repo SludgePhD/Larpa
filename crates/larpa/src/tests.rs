@@ -6,7 +6,7 @@ mod version;
 use std::ffi::OsString;
 
 use crate::{
-    Command,
+    Command, Context,
     markup::markup,
     types::Color,
     writer::{BOLD, RESET},
@@ -34,6 +34,13 @@ fn check_err<C: Command>(args: impl IntoIterator<Item: Into<OsString>>, expect: 
 
 fn check(input: String, expect: Expect) {
     expect.assert_eq(&markup(&input));
+}
+
+#[test]
+fn context_send_sync() {
+    fn assert<T: Send + Sync>() {}
+
+    assert::<Context>();
 }
 
 #[test]

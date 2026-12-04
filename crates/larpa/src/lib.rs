@@ -228,7 +228,7 @@ pub mod types;
 mod value;
 mod writer;
 
-use std::{env, ffi::OsString, path::PathBuf, rc::Rc};
+use std::{env, ffi::OsString, path::PathBuf, sync::Arc};
 
 #[cfg(docsrs)]
 #[doc(cfg(docsrs))]
@@ -327,7 +327,7 @@ pub trait Command: private::CommandInternal + Sized {
 #[derive(Debug, Clone)]
 pub struct Context {
     /// The list of input arguments (`argv`).
-    chunks: Rc<[OsString]>,
+    chunks: Arc<[OsString]>,
     /// Chain of invoked subcommands, including the original executable.
     ///
     /// Initialized to `argv[0]`, appended to when encountering a subcommand.
@@ -341,7 +341,7 @@ pub struct Context {
 }
 
 impl Context {
-    fn new(chunks: Rc<[OsString]>, invocation: OsString, desc: CommandDesc) -> Self {
+    fn new(chunks: Arc<[OsString]>, invocation: OsString, desc: CommandDesc) -> Self {
         Self {
             chunks,
             command_chain: invocation,
@@ -417,7 +417,7 @@ impl Context {
         }
     }
 
-    pub(crate) fn chunks(&self) -> &Rc<[OsString]> {
+    pub(crate) fn chunks(&self) -> &Arc<[OsString]> {
         &self.chunks
     }
 
