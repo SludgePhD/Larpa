@@ -13,7 +13,7 @@
 //!
 //! # Current Features
 //!
-//! - Automatic generation of styled usage strings, `--help` and `--version` output.
+//! - Automatic generation of styled usage strings and `--help` output.
 //! - Introspectable command description ([`CommandDesc`]).
 //! - Decent IDE support (completion and hover docs for attributes).
 //! - About ~100 KB of binary size overhead (compared to ~500 KB for [clap] and ~30 KB for [argh]).
@@ -200,6 +200,7 @@ mod flag;
 mod generate;
 mod markup;
 mod parser;
+mod print;
 mod raw_parser;
 mod text;
 pub mod types;
@@ -222,7 +223,8 @@ pub use larpa_derive::Command;
 
 pub use error::{Error, Reporter};
 pub use flag::Flag;
-pub use generate::usage::Usage;
+pub use generate::{help::Help, usage::Usage};
+pub use print::Printer;
 
 use crate::{
     desc::CommandDesc,

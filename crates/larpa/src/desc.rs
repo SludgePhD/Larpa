@@ -10,7 +10,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::private::{ArgumentDescImpl, ArgumentNameImpl, CommandDescImpl, CommandDescInner};
+use crate::{
+    Usage,
+    generate::help::Help,
+    private::{ArgumentDescImpl, ArgumentNameImpl, CommandDescImpl, CommandDescInner},
+};
 
 /// Introspectable command description.
 #[derive(Debug, Clone)]
@@ -130,6 +134,14 @@ impl CommandDesc {
             Some(desc) => desc.subcommands,
             None => &[],
         }
+    }
+
+    pub fn usage(&self) -> Usage<'_> {
+        Usage::new(self)
+    }
+
+    pub fn help(&self) -> Help<'_> {
+        Help::new(self)
     }
 }
 

@@ -4,9 +4,9 @@ use std::{fmt, ops};
 
 use crate::text::Wrapper;
 
-pub const DEFAULT_LINE_WIDTH: usize = 100;
+pub(crate) const DEFAULT_LINE_WIDTH: usize = 100;
 
-pub struct Writer {
+pub(crate) struct Writer {
     enable_color: bool,
     max_line_width: usize,
     /// Rendered output.

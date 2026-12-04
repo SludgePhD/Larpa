@@ -1,26 +1,29 @@
 use std::ffi::OsStr;
 
 use crate::{
+    Printer,
     desc::{ArgumentDesc, CommandDesc},
+    print::Printee,
     text,
     writer::{BOLD, FAINT, RESET, Writer},
 };
 
-impl CommandDesc {
-    pub(crate) fn help(&self) -> Help<'_> {
-        Help {
-            desc: self,
-            invocation: None,
-        }
-    }
-}
-
-pub(crate) struct Help<'a> {
+/// A help string generator.
+///
+/// Returned by [`CommandDesc::help`].
+pub struct Help<'a> {
     desc: &'a CommandDesc,
     invocation: Option<&'a OsStr>,
 }
 
 impl<'a> Help<'a> {
+    pub(crate) fn new(desc: &'a CommandDesc) -> Self {
+        Self {
+            desc,
+            invocation: None,
+        }
+    }
+
     pub(crate) fn with_invocation(self, invocation: &'a OsStr) -> Self {
         Self {
             invocation: Some(invocation),
@@ -28,7 +31,13 @@ impl<'a> Help<'a> {
         }
     }
 
-    pub(crate) fn write_to(&self, w: &mut Writer) {
+    pub fn printer(&self) -> Printer<'_> {
+        Printer::new(self)
+    }
+}
+
+impl Printee for Help<'_> {
+    fn write_to(&self, w: &mut Writer) {
         if let Some(desc) = self.desc.description()
             && !desc.trim().is_empty()
         {

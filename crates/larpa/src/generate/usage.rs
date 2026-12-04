@@ -1,23 +1,12 @@
 use std::{ffi::OsStr, fmt};
 
 use crate::{
-    CommandDesc,
+    CommandDesc, Printer,
     desc::ArgumentDesc,
+    print::Printee,
     text,
     writer::{BOLD, NBSP, RESET, Style, UNDERLINE, Writer, ZWSP},
 };
-
-impl CommandDesc {
-    pub fn usage(&self) -> Usage<'_> {
-        Usage {
-            desc: self,
-            invocation: None,
-            prefix: false,
-            highlight_arg: None,
-            highlight_subcommand: false,
-        }
-    }
-}
 
 /// A usage string generator.
 ///
@@ -32,6 +21,16 @@ pub struct Usage<'a> {
 }
 
 impl<'a> Usage<'a> {
+    pub(crate) fn new(desc: &'a CommandDesc) -> Self {
+        Self {
+            desc,
+            invocation: None,
+            prefix: false,
+            highlight_arg: None,
+            highlight_subcommand: false,
+        }
+    }
+
     pub(crate) fn with_invocation(self, invocation: &'a OsStr) -> Self {
         Self {
             invocation: Some(invocation),
@@ -68,7 +67,21 @@ impl<'a> Usage<'a> {
             .map(|(i, desc)| (Some(i) == self.highlight_arg, desc))
     }
 
-    pub(crate) fn write_to(&self, w: &mut Writer) {
+    pub fn printer(&self) -> Printer<'_> {
+        Printer::new(self)
+    }
+}
+
+impl fmt::Display for Usage<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut w = Writer::new(false);
+        self.write_to(&mut w);
+        f.write_str(&w.finish_string())
+    }
+}
+
+impl Printee for Usage<'_> {
+    fn write_to(&self, w: &mut Writer) {
         let argv0 = self
             .invocation
             .unwrap_or(OsStr::new(self.desc.canonical_name()));
@@ -283,21 +296,13 @@ impl<'a> Usage<'a> {
     }
 }
 
-impl fmt::Display for Usage<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut w = Writer::new(false);
-        self.write_to(&mut w);
-        f.write_str(&w.finish_string())
-    }
-}
-
 // TODO: optional long args with optional values should be printed as `[--long[=<value>]]`
 
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
 
-    use crate::{Command, markup::markup, writer::Writer};
+    use crate::{Command, markup::markup, print::Printee, writer::Writer};
     use expect_test::{Expect, expect};
 
     fn check<C: Command>(expect: Expect) {

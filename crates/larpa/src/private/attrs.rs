@@ -347,6 +347,9 @@ pub mod field {
 
     /// **`#[larpa(default = "string value")]`** sets the default value of an argument.
     ///
+    /// This will make the argument *optional*.
+    /// If it isn't specified on the command-line, the configured default value is used instead.
+    ///
     /// If `"string value"` is omitted, the field type's [`Default`] implementation is used.
     ///
     /// If `"string value"` is provided, it is converted into the target type the same way a

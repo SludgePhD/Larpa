@@ -10,8 +10,9 @@ use std::{
 use crate::{
     Context,
     desc::ArgumentDesc,
+    print::{Destination, Printee, Printer},
     types::Color,
-    writer::{DEFAULT_LINE_WIDTH, ITALIC, RED, RESET, Writer, YELLOW},
+    writer::{ITALIC, RED, RESET, Writer, YELLOW},
 };
 
 /// Indicates that a [`Command`] could not be parsed.
@@ -41,9 +42,8 @@ impl Error {
     /// [`Reporter::output`] can be used to change the destination.
     pub fn reporter(&self) -> Reporter<'_> {
         let reporter = Reporter {
-            error: self,
-            color: self.context.color(),
-            wrap_width: DEFAULT_LINE_WIDTH,
+            printer: Printer::new(self).color(self.context.color()),
+            is_fatal: self.is_fatal(),
             out: Box::new(io::sink()),
             colors_supported: false,
         };
@@ -259,29 +259,15 @@ const EX_USAGE: i32 = 64;
 ///
 /// Returned by [`Error::reporter`].
 pub struct Reporter<'a> {
-    error: &'a Error,
-    color: Color,
-    wrap_width: usize,
-    /// The destination the rendered output is written to.
+    is_fatal: bool,
+    printer: Printer<'a>,
     out: Box<dyn Destination + 'a>,
-    /// Whether ANSI colors are supported by `out`.
     colors_supported: bool,
 }
 
-/// A type-erased output destination.
-///
-/// This is used instead of a `Box<dyn io::Write>` so that `Reporter` needs no type parameter
-/// without forcing the entire `io::Write` vtable (including the vectored methods) to be
-/// monomorphized for the stdio types.
-trait Destination {
-    /// Writes `buf` to the destination and flushes it.
-    fn write_all(&mut self, buf: &[u8]) -> io::Result<()>;
-}
-
-impl<W: io::Write> Destination for W {
-    fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
-        io::Write::write_all(self, buf)?;
-        io::Write::flush(self)
+impl Printee for Error {
+    fn write_to(&self, w: &mut Writer) {
+        self.report_impl(w);
     }
 }
 
@@ -296,7 +282,10 @@ impl<'a> Reporter<'a> {
     /// If no `--color` argument was passed, and this method *isn't* called, the default is
     /// [`Color::Auto`].
     pub fn color(self, color: Color) -> Self {
-        Self { color, ..self }
+        Self {
+            printer: self.printer.color(color),
+            ..self
+        }
     }
 
     /// Sets the maximum line width.
@@ -306,7 +295,7 @@ impl<'a> Reporter<'a> {
     /// By default, lines will get wrapped after an unspecified, but typically reasonable width.
     pub fn wrap_width(self, width: usize) -> Self {
         Self {
-            wrap_width: width,
+            printer: self.printer.wrap_width(width),
             ..self
         }
     }
@@ -338,17 +327,8 @@ impl<'a> Reporter<'a> {
 
     /// Reports the error to the configured destination.
     pub fn report(mut self) -> io::Result<()> {
-        let enable_color = match self.color {
-            Color::Never => false,
-            Color::Always => true,
-            Color::Auto => self.colors_supported,
-        };
-        let mut w = Writer::new(enable_color);
-        w.set_max_line_width(self.wrap_width);
-        self.error.report_impl(&mut w);
-
-        let out = w.finish();
-        self.out.write_all(&out)
+        self.printer
+            .write_impl(&mut *self.out, self.colors_supported)
     }
 
     /// Reports the error to the configured destination, and exits the process with an appropriate
@@ -359,11 +339,7 @@ impl<'a> Reporter<'a> {
     /// Otherwise, the [`Error`] indicates that the user requested `--help` or `--version` output,
     /// and this method will exit the process with code 0.
     pub fn report_and_exit(self) -> ! {
-        let code = if self.error.is_fatal() {
-            EX_USAGE
-        } else {
-            EX_OK
-        };
+        let code = if self.is_fatal { EX_USAGE } else { EX_OK };
         self.report().ok();
         process::exit(code);
     }
