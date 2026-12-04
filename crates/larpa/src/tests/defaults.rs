@@ -1,4 +1,4 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 
 use expect_test::expect;
 
@@ -87,25 +87,32 @@ fn color_default_updates_context() {
 
 #[derive(Debug, PartialEq, Command)]
 #[larpa(crate = "crate")]
-struct OsStringDefault {
+struct FromOsStrDefault {
     #[larpa(name = "--path", default = "/tmp/example")]
-    path: OsString,
+    path: NotFromStr,
+}
+
+/// A custom type that goes through the `TryFrom<&OsStr>` path since it does not implement `FromStr`.
+#[derive(Debug, PartialEq)]
+struct NotFromStr(OsString);
+impl From<&OsStr> for NotFromStr {
+    fn from(s: &OsStr) -> Self {
+        Self(s.into())
+    }
 }
 
 #[test]
 fn custom_default_without_from_str() {
-    // `OsString` implements `TryFrom<&OsStr>` but not `FromStr`, so this tests that the default
-    // conversion goes through the auto-deref-specialized conversion path.
     assert_eq!(
-        OsStringDefault::from_iter(["my-cmd"]),
-        OsStringDefault {
-            path: OsString::from("/tmp/example")
+        FromOsStrDefault::from_iter(["my-cmd"]),
+        FromOsStrDefault {
+            path: NotFromStr(OsString::from("/tmp/example"))
         }
     );
     assert_eq!(
-        OsStringDefault::from_iter(["my-cmd", "--path", "foo"]),
-        OsStringDefault {
-            path: OsString::from("foo")
+        FromOsStrDefault::from_iter(["my-cmd", "--path", "foo"]),
+        FromOsStrDefault {
+            path: NotFromStr(OsString::from("foo"))
         }
     );
 }
