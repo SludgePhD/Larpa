@@ -309,7 +309,7 @@ impl ArgumentDesc {
 pub struct ArgumentName(pub(crate) ArgumentNameImpl);
 
 impl ArgumentName {
-    fn to_string(&self) -> String {
+    fn string(&self) -> String {
         if self.0.short.is_none() && self.0.long.is_none() {
             self.0.value_name.unwrap().to_string()
         } else {
@@ -332,6 +332,6 @@ impl ArgumentName {
 
 impl fmt::Display for ArgumentName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.to_string())
+        f.write_str(&self.string())
     }
 }

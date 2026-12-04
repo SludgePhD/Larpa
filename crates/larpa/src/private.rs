@@ -41,6 +41,10 @@ pub mod prelude {
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
+pub fn dummy_context() -> Context {
+    Context::dummy()
+}
+
 /// Methods on [`Context`] that are used by macro-generated code.
 ///
 /// Everything that is only needed by the parser itself lives as an inherent (crate-private)

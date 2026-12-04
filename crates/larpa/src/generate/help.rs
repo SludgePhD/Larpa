@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_metadata() {
+    fn metadata() {
         ///
         #[derive(Command)]
         #[larpa(

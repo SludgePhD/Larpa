@@ -180,31 +180,6 @@ fn simple_positional_int() {
 }
 
 #[test]
-fn defaulted_arg() {
-    #[derive(Debug, PartialEq, Command)]
-    #[larpa(crate = "crate")]
-    struct MyCmd {
-        #[larpa(default, name = "-i")]
-        int: u8,
-    }
-
-    assert_eq!(MyCmd::from_iter(["my-cmd"]), MyCmd { int: 0 });
-    assert_eq!(MyCmd::from_iter(["my-cmd", "-i0"]), MyCmd { int: 0 });
-    assert_eq!(MyCmd::from_iter(["my-cmd", "-i1"]), MyCmd { int: 1 });
-
-    #[derive(Debug, PartialEq, Command)]
-    #[larpa(crate = "crate", no_generate_tests)]
-    struct MyCmd2 {
-        #[larpa(default = "123", name = "-i")]
-        int: u8,
-    }
-
-    assert_eq!(MyCmd2::from_iter(["my-cmd"]), MyCmd2 { int: 123 });
-    assert_eq!(MyCmd2::from_iter(["my-cmd", "-i0"]), MyCmd2 { int: 0 });
-    assert_eq!(MyCmd2::from_iter(["my-cmd", "-i1"]), MyCmd2 { int: 1 });
-}
-
-#[test]
 fn positional_default() {
     #[derive(Debug, PartialEq, Command)]
     #[larpa(crate = "crate")]
@@ -227,38 +202,6 @@ fn positional_default() {
     assert_eq!(MyCmd2::from_iter(["my-cmd"]), MyCmd2 { value: 123 });
     assert_eq!(MyCmd2::from_iter(["my-cmd", "0"]), MyCmd2 { value: 0 });
     assert_eq!(MyCmd2::from_iter(["my-cmd", "1"]), MyCmd2 { value: 1 });
-}
-
-// Inner items cannot be tested, so make this a module item.
-#[derive(Debug, PartialEq, Command)]
-#[larpa(crate = "crate")]
-struct CustomDefault {
-    #[larpa(default = "5", name = "-i")]
-    int: u8,
-}
-
-// We should not emit a unit test for this one.
-#[derive(Debug, PartialEq, Command)]
-#[larpa(crate = "crate", no_generate_tests)]
-struct _CustomDefault2 {
-    #[larpa(name = "-i", default = "does not look like an integer")]
-    int: u8,
-}
-
-#[test]
-fn custom_default() {
-    assert_eq!(
-        CustomDefault::from_iter(["my-cmd"]),
-        CustomDefault { int: 5 }
-    );
-    assert_eq!(
-        CustomDefault::from_iter(["my-cmd", "-i0"]),
-        CustomDefault { int: 0 }
-    );
-    assert_eq!(
-        CustomDefault::from_iter(["my-cmd", "-i1"]),
-        CustomDefault { int: 1 }
-    );
 }
 
 #[test]

@@ -55,6 +55,7 @@ impl<'a> Codegen<'a> {
         let private = &self.private;
         let ident = &self.input.ident;
 
+        // Unit test assertions are collected into this value.
         let mut unit_test = TokenStream2::new();
 
         // The actual parser body (one per variant, in case of `enum`s).
@@ -165,6 +166,8 @@ impl<'a> Codegen<'a> {
             quote! {
                 #[test]
                 fn #test_name() {
+                    use #private::prelude::*;
+                    let __cx = &#private::dummy_context();
                     #content
                 }
             }
@@ -401,13 +404,23 @@ impl<'a> Codegen<'a> {
                                 // default value in generated `--help` output.
 
                                 // Emit a unit test that ensures the specified string parses into
-                                // the target type.
+                                // the target type, using the same value conversion path as
+                                // command-line arguments.
                                 unit_test.extend(quote! {
-                                    <#ty as #private::FromStr>::from_str(#s).unwrap();
+                                    (&&&&#private::Converter::<#ty>::new(__cx))
+                                        .convert(#private::OsStr::new(#s))
+                                        .unwrap();
                                 });
 
+                                // Only convert the default value if the argument was not
+                                // provided on the command line.
                                 quote! {
-                                    #slot.unwrap_or_else(|| <#ty as #private::FromStr>::from_str(#s).unwrap())
+                                    match #slot {
+                                        #private::Some(__value) => __value,
+                                        #private::None => (&&&&#private::Converter::<#ty>::new(__cx))
+                                            .convert(#private::OsStr::new(#s))
+                                            .map_err(|e| __cx.err_value(e, #idx))?,
+                                    }
                                 }
                             }
                         }

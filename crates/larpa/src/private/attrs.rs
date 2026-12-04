@@ -349,12 +349,13 @@ pub mod field {
     ///
     /// If `"string value"` is omitted, the field type's [`Default`] implementation is used.
     ///
-    /// If `"string value"` is provided, it will be parsed into the target type using [`FromStr`].
-    /// In that case, the derive macro will also emit a `#[test]` function that will test that the
-    /// provided string successfully parses into the target type, unless
+    /// If `"string value"` is provided, it is converted into the target type the same way a
+    /// provided value from the command-line would be.
+    ///
+    /// The derive macro will also emit a `#[test]` function that will test that the provided string
+    /// successfully converts into the target type, unless
     /// [`#[larpa(no_generate_tests)`][no_generate_tests] is used.
     ///
-    /// [`FromStr`]: std::str::FromStr
     /// [no_generate_tests]: super::top_level::no_generate_tests
     ///
     /// # Examples

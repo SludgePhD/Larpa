@@ -6,6 +6,8 @@
 
 - `#[derive(Command)]` now generates a working `--help` flag for `enum`s with subcommands,
   instead of only for the individual subcommands.
+- `#[larpa(default = "…")]` now converts the default string the same way argument values from the
+  command-line are converted instead of always using `FromStr`.
 
 ### Breaking Changes
 
