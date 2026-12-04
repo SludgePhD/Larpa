@@ -92,6 +92,8 @@ impl std::error::Error for InvalidColor {}
 ///
 /// When adding a `--verbose` flag to a command, this type can be used as its field type to
 /// communicate the desired verbosity to Larpa.
+///
+/// The verbosity requested on the command-line can be retrieved with [`Context::verbosity`].
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Verbosity(i32);
 
@@ -133,10 +135,10 @@ impl flag::InvertibleFlag for Verbosity {
 }
 impl Flag for Verbosity {}
 
-/// Prints the program version when used as a [`Flag`].
+/// Prints the program version and exits when used as a [`Flag`].
 ///
-/// This type is meant to be used with [`#[larpa(flag)]`][flag] and can be used to define a
-/// custom `--version` flag, when the default isn't sufficient.
+/// This type is meant to be used with [`#[larpa(flag)]`][flag] and can be used to easily define a
+/// `--version` flag.
 ///
 /// [flag]: crate::attrs::field::flag
 /// [`Error`]: crate::Error
@@ -145,17 +147,18 @@ impl Flag for Verbosity {}
 ///
 /// # Examples
 ///
-/// Make the version show up when `-V` is passed, not just when `--version` is passed.
-///
 /// ```
 /// use larpa::{Command, types::PrintVersion};
 ///
 /// #[derive(Debug, PartialEq, Command)]
+/// #[larpa(name = "my-cmd", version = "1.2.3")]
 /// struct MyCmd {
 ///     #[larpa(flag, name = ["-V", "--version"])]
 ///     version: PrintVersion,
 /// }
+/// # larpa::private::snap::<MyCmd>(["my-cmd", "-V"], "src/snaps/print-version.txt");
 /// ```
+#[doc = include_str!("snaps/print-version.txt")]
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PrintVersion;
 

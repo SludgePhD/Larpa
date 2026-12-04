@@ -93,6 +93,25 @@
 //!
 #![doc = include_str!("snaps/frob-0.txt")]
 //!
+//! ### Value Conversion
+//!
+//! The example above used [`NonZeroU8`] as an argument value, which goes through [`FromStr`],
+//! but Larpa will actually try the following conversion traits, in order of preference (using
+//! *autoref specialization*):
+//!
+//! - `TryFrom<&OsStr>` (and thus `From<&OsStr>`).
+//! - `TryFrom<&str>` (and thus `From<&str>`).
+//! - `FromStr`
+//!
+//! This is done to allow lossless conversion from the [`OsStr`] command-line arguments to
+//! destination types like [`OsString`] or [`PathBuf`].
+//!
+//! Note that *all* of these conversions require that the associated `Error` type implements
+//! `Display`, so that the error can be shown to the user.
+//!
+//! [`NonZeroU8`]: std::num::NonZeroU8
+//! [`FromStr`]: std::str::FromStr
+//!
 //! ## Subcommands
 //!
 //! Subcommands can be created by using `#[derive(Command)]` on an `enum`.
@@ -377,7 +396,7 @@ impl Context {
 
     /// Returns the current [`Verbosity`] level.
     ///
-    /// If a flag is declared with type [`Verbosity`], and time it (or its [`inverse_of`]) is
+    /// If a flag is declared with type [`Verbosity`], any time it (or its [`inverse_of`]) is
     /// encountered on the command line, the field value is incremented (or decremented) and stored
     /// in the [`Context`].
     ///
