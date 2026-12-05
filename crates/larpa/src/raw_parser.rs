@@ -4,10 +4,10 @@
 
 use std::{
     ffi::{OsStr, OsString},
-    fmt, str,
+    str,
 };
 
-use crate::error::ErrorKind;
+use crate::{error::ErrorKind, writer::Writer};
 
 // FIXME: uses a little bit of unsafe for `from_encoded_bytes_unchecked`
 // Once `os_str_slice` is stable we can get rid of that.
@@ -40,13 +40,25 @@ pub enum RawArg<'a> {
     Eof,
 }
 
-impl<'a> fmt::Display for RawArg<'a> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl<'a> RawArg<'a> {
+    pub(crate) fn write_to(&self, w: &mut Writer) {
         match self {
-            RawArg::Short(ch) => write!(f, "argument `-{ch}`"),
-            RawArg::Long(name) => write!(f, "argument `--{name}`"),
-            RawArg::Value(os_str) => write!(f, "argument `{}`", os_str.to_string_lossy()),
-            RawArg::Eof => f.write_str("end of invocation"),
+            RawArg::Short(ch) => {
+                w.write_str("argument `-");
+                w.write_char(*ch);
+                w.write_str("`");
+            }
+            RawArg::Long(name) => {
+                w.write_str("argument `--");
+                w.write_str(name);
+                w.write_str("`");
+            }
+            RawArg::Value(os_str) => {
+                w.write_str("argument `");
+                w.write_bytes(os_str.as_encoded_bytes());
+                w.write_str("`");
+            }
+            RawArg::Eof => w.write_str("end of invocation"),
         }
     }
 }

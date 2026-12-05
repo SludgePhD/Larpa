@@ -14,6 +14,7 @@ use crate::{
     Usage,
     generate::help::Help,
     private::{ArgumentDescImpl, ArgumentNameImpl, CommandDescImpl, CommandDescInner},
+    writer::Writer,
 };
 
 /// Introspectable command description.
@@ -321,29 +322,29 @@ impl ArgumentDesc {
 pub struct ArgumentName(pub(crate) ArgumentNameImpl);
 
 impl ArgumentName {
-    fn string(&self) -> String {
+    pub(crate) fn write_to(&self, w: &mut Writer) {
         if self.0.short.is_none() && self.0.long.is_none() {
-            self.0.value_name.unwrap().to_string()
+            w.write_str(self.0.value_name.unwrap());
         } else {
-            let mut w = String::new();
             if let Some(short) = self.0.short {
-                w.push_str("-");
-                w.push(short);
+                w.write_str("-");
+                w.write_char(short);
             }
             if self.0.short.is_some() && self.0.long.is_some() {
-                w.push_str("/");
+                w.write_str("/");
             }
             if let Some(long) = self.0.long {
-                w.push_str("--");
-                w.push_str(long);
+                w.write_str("--");
+                w.write_str(long);
             }
-            w
         }
     }
 }
 
 impl fmt::Display for ArgumentName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.string())
+        let mut w = Writer::new(false);
+        self.write_to(&mut w);
+        f.write_str(&w.finish_string())
     }
 }

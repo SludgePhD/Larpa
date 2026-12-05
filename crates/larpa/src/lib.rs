@@ -247,6 +247,7 @@ use crate::{
     private::Result,
     raw_parser::{ParseState, RawArg},
     types::{Color, Verbosity},
+    writer::Writer,
 };
 
 /// A CLI command.
@@ -437,8 +438,10 @@ impl Context {
     }
 
     fn err_unexpected(&self, arg: RawArg<'_>) -> Error {
+        let mut w = Writer::new(true);
+        arg.write_to(&mut w);
         self.err(ErrorKind::UnexpectedArg {
-            arg: arg.to_string(),
+            arg: w.finish_string(),
         })
     }
 

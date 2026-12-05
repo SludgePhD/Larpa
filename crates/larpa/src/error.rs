@@ -101,7 +101,7 @@ impl Error {
     fn argname(&self, index: usize, w: &mut Writer) {
         w.write_str("`");
         w.write_style(YELLOW | ITALIC);
-        w.write_str(&self.arg(index).name().to_string());
+        self.arg(index).name().write_to(w);
         w.write_style(RESET);
         w.write_str("`");
     }
