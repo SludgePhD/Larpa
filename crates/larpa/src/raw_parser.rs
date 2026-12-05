@@ -131,13 +131,14 @@ impl ParseState {
                     }
                     return Ok((RawArg::Short(c), state));
                 }
-                ParseState::LongEq { chunk, offset } => {
+                ParseState::LongEq { .. } => {
                     // `--long=value`, but `value` hasn't been retrieved using `Parser::value`.
                     // This means the caller would be interpreting it as a positional arg if we
                     // yielded it here, which is wrong, so we error.
-                    let bytes = chunks[*chunk].as_encoded_bytes();
-                    let name = str::from_utf8(&bytes[2..*offset - 1]).unwrap();
-                    panic!("internal error: `--{name}` was provided a value that wasn't retrieved");
+                    //
+                    // The argument name is not included in the message to avoid pulling the
+                    // UTF-8 handling (and its `Debug` formatting) into the binary.
+                    panic!("internal error: a `--long=value` argument was not retrieved");
                 }
                 ParseState::Done { chunk: next } => match chunks.get(*next) {
                     Some(val) => {
