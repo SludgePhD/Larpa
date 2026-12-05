@@ -410,7 +410,7 @@ impl Context {
     }
 
     /// Creates an [`Error`] carrying this parsing context.
-    #[inline]
+    #[inline(never)]
     fn err(&self, kind: ErrorKind) -> Error {
         Error {
             kind,
