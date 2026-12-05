@@ -380,6 +380,66 @@ pub mod field {
     /// ```
     pub const default: () = ();
 
+    /// **`#[larpa(parse_fn = "path::to::function")]`** overrides value parsing for this argument.
+    ///
+    /// By default, argument values are converted using the first applicable conversion mechanism
+    /// (`TryFrom<&OsStr>`, `TryFrom<&str>`, or [`FromStr`]). This attribute makes Larpa call the
+    /// given function instead, which takes precedence over those conversions.
+    ///
+    /// `"path::to::function"` must be the path to a function with the following signature
+    /// (any error type that implements [`Display`] will work):
+    ///
+    /// ```
+    /// # use larpa::Command;
+    /// # #[derive(Command)]
+    /// # struct MyCmd { #[larpa(parse_fn = "parse_hex")] value: u8 }
+    /// fn parse_hex(s: &str) -> Result<u8, std::num::ParseIntError> {
+    ///     u8::from_str_radix(s, 16)
+    /// }
+    /// ```
+    ///
+    /// [`Display`]: std::fmt::Display
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use larpa::Command;
+    ///
+    /// #[derive(Debug, PartialEq, Command)]
+    /// struct MyCmd {
+    ///     #[larpa(parse_fn = "parse_hex")]
+    ///     level: u8,
+    ///
+    ///     #[larpa(name = "--upper", parse_fn = "parse_upper")]
+    ///     upper: Option<String>,
+    /// }
+    ///
+    /// fn parse_hex(s: &str) -> Result<u8, std::num::ParseIntError> {
+    ///     u8::from_str_radix(s, 16)
+    /// }
+    ///
+    /// fn parse_upper(s: &str) -> Result<String, String> {
+    ///     if s.chars().all(|c| !c.is_lowercase()) {
+    ///         Ok(s.to_owned())
+    ///     } else {
+    ///         Err("value must be uppercase".into())
+    ///     }
+    /// }
+    ///
+    /// assert_eq!(
+    ///     MyCmd::from_iter(["my-cmd", "1f", "--upper", "ABC"]),
+    ///     MyCmd { level: 31, upper: Some("ABC".into()) },
+    /// );
+    ///
+    /// let error = MyCmd::try_from_iter(["my-cmd", "1f", "--upper", "abc"])
+    ///     .unwrap_err()
+    ///     .to_string();
+    /// assert!(error.contains("value must be uppercase"));
+    /// ```
+    ///
+    /// [`FromStr`]: std::str::FromStr
+    pub const parse_fn: () = ();
+
     /// **`#[larpa(flag)]`** marks a field as a "flag" option that does not take a value.
     ///
     /// The type of the field must implement the [`Flag`] trait.

@@ -415,6 +415,7 @@ pub struct Arg {
     pub inner_type: syn::Type,
     pub wrapper_type: Option<WrapperType>,
     pub default: Option<DefaultValue>,
+    pub parse_fn: Option<syn::Path>,
     pub inverse_of: Option<syn::Ident>,
     pub kind: ArgKind,
     pub required: bool,
@@ -436,6 +437,7 @@ impl Arg {
             inner_type: ty,
             wrapper_type: None,
             default: None,
+            parse_fn: None,
             inverse_of: None,
             kind: ArgKind::Named {
                 short: None,
@@ -687,6 +689,8 @@ impl Field {
         let mut subcommand = None;
         let mut names = None;
         let mut default = None;
+        let mut parse_fn = None;
+        let mut parse_fn_span = None;
         let mut flag = None;
         let mut inverse_of = None;
         let mut required = None;
@@ -703,6 +707,10 @@ impl Field {
                         Some(str) => DefaultValue::String(str),
                         None => DefaultValue::Default,
                     });
+                }
+                AttrKind::ParseFn(path) => {
+                    parse_fn = Some(path);
+                    parse_fn_span = Some(attr.name.span());
                 }
                 AttrKind::Flag => {
                     flag = Some(attr.name.span());
@@ -756,6 +764,13 @@ impl Field {
             return Err(syn::Error::new(
                 flag_span,
                 "`flag` and `default` cannot be used together",
+            ));
+        }
+
+        if let (Some(parse_fn_span), Some(_)) = (parse_fn_span, flag) {
+            return Err(syn::Error::new(
+                parse_fn_span,
+                "`parse_fn` cannot be used on flags",
             ));
         }
 
@@ -840,6 +855,7 @@ impl Field {
             required: required.is_some()
                 || (flag.is_none() && default.is_none() && wrapper.is_none()),
             default,
+            parse_fn,
             inverse_of,
             kind: arg_kind,
             repeating,
@@ -938,8 +954,6 @@ mod tests {
             .expect("expected error, got successful parse");
         expect.assert_eq(&error.to_string());
     }
-
-    // FIXME: messy. redundant. consolidate.
 
     #[test]
     fn rejects_duplicate_attrs() {
@@ -1148,6 +1162,27 @@ mod tests {
             },
             expect!["`flag` and `default` cannot be used together"],
         );
+
+        assert_error(
+            quote! {
+                #[larpa(name = "-f", flag, parse_fn = "parse")]
+                flg: u8,
+            },
+            expect!["`parse_fn` cannot be used on flags"],
+        );
+    }
+
+    #[test]
+    fn parse_fn() {
+        let args = assert_ok(quote! {
+            #[larpa(parse_fn = "my::parse")]
+            value: u8,
+        });
+        assert_eq!(
+            args.user_args[0].parse_fn,
+            Some(syn::parse_str("my::parse").unwrap())
+        );
+        assert!(args.user_args[0].default.is_none());
     }
 
     #[test]

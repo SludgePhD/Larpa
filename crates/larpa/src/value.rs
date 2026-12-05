@@ -108,6 +108,21 @@ where
     }
 }
 
+/// Converts an argument value using a user-provided parse function.
+///
+/// Used by [`#[larpa(parse_fn = "…")]`][parse_fn], which overrides the regular
+/// [`Converter`]-based value conversion (including for default values).
+///
+/// [parse_fn]: crate::private::attrs::field::parse_fn
+#[inline]
+pub fn parse_with<T, E>(s: &OsStr, parse: fn(&str) -> Result<T, E>) -> Result<T, ValueError>
+where
+    E: fmt::Display,
+{
+    let s = str::from_utf8(s.as_encoded_bytes()).map_err(|e| e.to_string())?;
+    parse(s).map_err(|e| e.to_string())
+}
+
 impl<T> Converter<T> {
     // This fallback method exists for diagnostic purposes only. It is called when none of the
     // specialization traits above apply, and uses `#[on_unimplemented]` to provide better diagnostics.

@@ -1,5 +1,6 @@
 mod basic;
 mod defaults;
+mod parse_fn;
 mod subcommands;
 mod version;
 

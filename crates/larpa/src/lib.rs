@@ -111,6 +111,11 @@
 //! Note that *all* of these conversions require that the associated `Error` type implements
 //! `Display`, so that the error can be shown to the user.
 //!
+//! The conversion for an individual argument can be overridden with
+//! [`#[larpa(parse_fn = "…")]`][parse_fn].
+//!
+//! [parse_fn]: crate::attrs::field::parse_fn
+//!
 //! [`NonZeroU8`]: std::num::NonZeroU8
 //! [`FromStr`]: std::str::FromStr
 //!

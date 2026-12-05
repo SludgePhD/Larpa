@@ -54,6 +54,9 @@ pub(super) enum AttrKind {
     /// `#[larpa(default = "default value as string")]`
     Default(Option<String>),
 
+    /// `#[larpa(parse_fn = "path::to::function")]`
+    ParseFn(syn::Path),
+
     /// `#[larpa(flag)]`
     Flag,
 
@@ -235,6 +238,14 @@ impl Context {
                 };
 
                 AttrKind::Default(expr)
+            }
+            "parse_fn" => {
+                input.parse::<Token![=]>().map_err(|_| {
+                    syn::Error::new(key.span(), format!("`{key}` attribute requires a value"))
+                })?;
+                let parse_fn = input.parse::<syn::LitStr>()?.parse::<syn::Path>()?;
+
+                AttrKind::ParseFn(parse_fn)
             }
             "inverse_of" => {
                 input.parse::<Token![=]>().map_err(|_| {
@@ -616,6 +627,24 @@ mod tests {
         assert_eq!(
             parse_attr(quote!(#[larpa(no_generate_tests)])),
             AttrKind::NoGenerateTests
+        );
+    }
+
+    #[test]
+    fn parse_parse_fn() {
+        assert_eq!(
+            parse_attr_on(quote!(#[larpa(parse_fn = "my::parse")]), Target::Field),
+            AttrKind::ParseFn(syn::parse_str("my::parse").unwrap())
+        );
+        assert_error_on(
+            quote!(#[larpa(parse_fn)]),
+            Target::Field,
+            expect!["`parse_fn` attribute requires a value"],
+        );
+        assert_error_on(
+            quote!(#[larpa(parse_fn = my_func)]),
+            Target::Field,
+            expect!["expected string literal"],
         );
     }
 

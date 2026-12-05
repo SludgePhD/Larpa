@@ -280,17 +280,17 @@ impl<'a> Codegen<'a> {
                     let mut #name: #slot_ty = #initial_value;
                 });
 
+                let convert = self.build_convert(arg, quote!(__raw), quote!(__cx));
+
                 let insert = if arg.wrapper_type == Some(WrapperType::Vec) {
                     quote! {
-                        let __value = (&&&&#private::Converter::<#inner_ty>::new())
-                            .convert(__raw, __cx)
+                        let __value = #convert
                             .map_err(|e| __cx.err_value(e, __arg))?;
                         #name.push(__value);
                     }
                 } else {
                     quote! {
-                        let __value = (&&&&#private::Converter::<#inner_ty>::new())
-                            .convert(__raw, __cx)
+                        let __value = #convert
                             .map_err(|e| __cx.err_value(e, __arg))?;
                         if #name.is_some() {
                             return #private::Err(__cx.err_duplicate(__arg));
@@ -361,6 +361,24 @@ impl<'a> Codegen<'a> {
         }
     }
 
+    /// Builds an expression that converts a raw argument value into the argument's inner type.
+    ///
+    /// If the argument has a `#[larpa(parse_fn = "…")]` attribute, the user-provided function is
+    /// called instead of going through the regular `Converter` (autoref specialization) path.
+    ///
+    /// The expression evaluates to a `Result` with the value parse error; the caller is responsible
+    /// for mapping the error into an error tied to the argument index.
+    fn build_convert(&self, arg: &Arg, raw: TokenStream2, cx: TokenStream2) -> TokenStream2 {
+        let private = &self.private;
+        let inner_ty = &arg.inner_type;
+        match &arg.parse_fn {
+            Some(path) => quote!(#private::parse_with(#raw, #path)),
+            None => quote! {
+                (&&&&#private::Converter::<#inner_ty>::new()).convert(#raw, #cx)
+            },
+        }
+    }
+
     /// Builds the code that constructs the final value from the slots.
     fn build_finalize(&self, variant: &Variant, unit_test: &mut TokenStream2) -> TokenStream2 {
         let private = &self.private;
@@ -383,7 +401,6 @@ impl<'a> Codegen<'a> {
             .enumerate()
             .map(|(idx, arg)| {
                 let name = &arg.field_name;
-                let ty = &arg.inner_type;
 
                 let value = if arg.inverse_of.is_some() {
                     // The inverse field itself is not stored; only its target is affected.
@@ -416,23 +433,24 @@ impl<'a> Codegen<'a> {
                                 // The specified string is a string literal and not parsed as an
                                 // expression. This is to allow inclusion of the non-standard
                                 // default value in generated `--help` output.
+                                let raw = quote!(#private::OsStr::new(#s));
 
                                 // Emit a unit test that ensures the specified string parses into
                                 // the target type, using the same value conversion path as
                                 // command-line arguments.
+                                let convert_test =
+                                    self.build_convert(arg, raw.clone(), quote!(__cx));
                                 unit_test.extend(quote! {
-                                    (&&&&#private::Converter::<#ty>::new())
-                                        .convert(#private::OsStr::new(#s), __cx)
-                                        .unwrap();
+                                    (#convert_test).unwrap();
                                 });
 
                                 // Only convert the default value if the argument was not
                                 // provided on the command line.
+                                let convert = self.build_convert(arg, raw, quote!(&mut *__cx));
                                 quote! {
                                     match #slot {
                                         #private::Some(__value) => __value,
-                                        #private::None => (&&&&#private::Converter::<#ty>::new())
-                                            .convert(#private::OsStr::new(#s), &mut *__cx)
+                                        #private::None => (#convert)
                                             .map_err(|e| __cx.err_value(e, #idx))?,
                                     }
                                 }
