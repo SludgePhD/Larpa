@@ -368,16 +368,10 @@ impl Context {
             CommandDesc(CommandDescImpl(&CommandDescInner {
                 canonical_name: "",
                 description: None,
-                version: None,
-                authors: None,
-                license: None,
-                homepage: None,
-                repository: None,
-                version_formatter: private::version::default_formatter,
                 args: &[],
-                real_arg_count: 0,
-                subcommand_optional: false,
                 subcommands: None,
+                info: None,
+                subcommand_optional: false,
             })),
         )
     }

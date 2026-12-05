@@ -11,9 +11,12 @@ use std::{
 };
 
 use crate::{
-    Usage,
+    Context, Usage,
     generate::help::Help,
-    private::{ArgumentDescImpl, ArgumentNameImpl, CommandDescImpl, CommandDescInner},
+    private::{
+        ArgumentDescImpl, ArgumentNameImpl, CommandDescImpl, CommandDescInner,
+        version::default_formatter,
+    },
     writer::Writer,
 };
 
@@ -52,12 +55,21 @@ impl CommandDesc {
     /// [version]: crate::attrs::top_level::version
     #[inline]
     pub fn version(&self) -> Option<&str> {
-        self.inner().version
+        self.inner().info.and_then(|info| info.version)
     }
 
     #[inline]
     pub fn authors(&self) -> Option<&str> {
-        self.inner().authors
+        self.inner().info.and_then(|info| info.authors)
+    }
+
+    /// Returns the custom function used to format `--version` output, if any.
+    #[inline]
+    pub(crate) fn version_formatter(&self) -> fn(&Context) -> String {
+        self.inner()
+            .info
+            .and_then(|info| info.version_formatter)
+            .unwrap_or(default_formatter)
     }
 
     /// Returns the program license identifier.
@@ -68,17 +80,17 @@ impl CommandDesc {
     /// [license]: crate::attrs::top_level::license
     #[inline]
     pub fn license(&self) -> Option<&str> {
-        self.inner().license
+        self.inner().info.and_then(|info| info.license)
     }
 
     #[inline]
     pub fn homepage(&self) -> Option<&str> {
-        self.inner().homepage
+        self.inner().info.and_then(|info| info.homepage)
     }
 
     #[inline]
     pub fn repository(&self) -> Option<&str> {
-        self.inner().repository
+        self.inner().info.and_then(|info| info.repository)
     }
 
     #[inline]

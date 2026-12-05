@@ -515,13 +515,28 @@ impl<'a> Codegen<'a> {
             Some(v) => &self.some(v),
             None => self.none(),
         };
+        let version_formatter = match &self.input.version_fmt {
+            Some(fmt) => {
+                let fmt = fmt.to_token_stream();
+                quote!(#private::Some(#fmt))
+            }
+            None => quote!(#private::None),
+        };
+
+        // Only the top-level command gets this metadata; subcommands would just duplicate the
+        // static data.
+        let info = quote! {
+            #private::Some(&#private::CommandInfo {
+                version: #version,
+                authors: #authors,
+                license: #license,
+                homepage: #homepage,
+                repository: #repository,
+                version_formatter: #version_formatter,
+            })
+        };
 
         let common = if self.input.is_enum {
-            let version_formatter = match &self.input.version_fmt {
-                Some(fmt) => fmt.to_token_stream(),
-                None => quote!(#private::version::default_formatter),
-            };
-
             let args = match &self.input.enum_help_arg {
                 Some(arg) => {
                     let arg = self.build_arg_desc(arg);
@@ -531,9 +546,7 @@ impl<'a> Codegen<'a> {
             };
 
             quote! {
-                version_formatter: #version_formatter,
                 args: #args,
-                real_arg_count: 0,
                 subcommand_optional: false,
                 subcommands: #private::Some(&<Self as #private::Subcommands>::ENUM_DESC),
             }
@@ -545,12 +558,8 @@ impl<'a> Codegen<'a> {
             #private::command_desc(#private::CommandDescImpl(&#private::CommandDescInner {
                 canonical_name: #canonical_name,
                 description: #description,
-                version: #version,
-                authors: #authors,
-                license: #license,
-                homepage: #homepage,
-                repository: #repository,
                 #common
+                info: #info,
             }))
         })
     }
@@ -598,51 +607,32 @@ impl<'a> Codegen<'a> {
 
         let common = self.build_desc_common(variant);
         let private = &self.private;
-        let none = &self.none;
         quote! {
             #private::CommandDescImpl(&#private::CommandDescInner {
                 canonical_name: #name,
                 description: #description,
-                version: #none,
-                authors: #none,
-                license: #none,
-                homepage: #none,
-                repository: #none,
                 #common
+                info: #private::None,
             })
         }
     }
 
     /// Builds the `CommandDescInner` fields common to subcommands and top-level commands.
     fn build_desc_common(&self, variant: &Variant) -> TokenStream2 {
-        let real_arg_count =
-            u32::try_from(variant.args.user_args.len()).expect("too many arguments");
-        let args = variant
-            .args
-            .user_args
-            .iter()
-            .chain(variant.args.synth_args.iter())
-            .map(|arg| self.build_arg_desc(arg))
-            .collect::<Vec<_>>();
-
         let private = &self.private;
-        let version_formatter = match &self.input.version_fmt {
-            Some(fmt) => fmt.to_token_stream(),
-            None => quote!(#private::version::default_formatter),
-        };
 
-        let mut subcommand_optional = false;
         if let VariantKind::Wrapped(ty) = &variant.kind {
             // Take the fields from the wrapped `Command`.
             return quote! {
-                version_formatter: #version_formatter,
                 args: const { #private::command_desc_impl(<#ty as #private::Command>::DESC).0.args },
-                real_arg_count: const { #private::command_desc_impl(<#ty as #private::Command>::DESC).0.real_arg_count },
                 subcommand_optional: const { #private::command_desc_impl(<#ty as #private::Command>::DESC).0.subcommand_optional },
                 subcommands: const { #private::command_desc_impl(<#ty as #private::Command>::DESC).0.subcommands },
             };
         }
 
+        let args = self.build_args(variant);
+
+        let mut subcommand_optional = false;
         let subcommands = match &variant.args.subcommand {
             Some(SubcommandField {
                 cmd_type,
@@ -658,12 +648,24 @@ impl<'a> Codegen<'a> {
         };
 
         quote! {
-            version_formatter: #version_formatter,
-            args: &[ #(#args),* ],
-            real_arg_count: #real_arg_count,
+            args: #args,
             subcommand_optional: #subcommand_optional,
             subcommands: #subcommands,
         }
+    }
+
+    /// Builds the expression for the argument list of a variant.
+    fn build_args(&self, variant: &Variant) -> TokenStream2 {
+        let user_args = &variant.args.user_args;
+        let synth_args = &variant.args.synth_args;
+
+        let descs = user_args
+            .iter()
+            .chain(synth_args.iter())
+            .map(|arg| self.build_arg_desc(arg))
+            .collect::<Vec<_>>();
+
+        quote!(&[ #(#descs),* ])
     }
 
     fn build_arg_desc(&self, arg: &Arg) -> TokenStream2 {

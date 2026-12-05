@@ -56,7 +56,7 @@ impl Error {
     fn report_impl(&self, w: &mut Writer) {
         match &self.kind {
             ErrorKind::VersionRequested => {
-                let fmt = self.context.root_desc.0.0.version_formatter;
+                let fmt = self.context.root_desc.version_formatter();
                 let version = fmt(&self.context);
                 w.write_str(&version);
                 if !version.ends_with('\n') {
