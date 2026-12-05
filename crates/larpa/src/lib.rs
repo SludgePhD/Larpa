@@ -441,9 +441,7 @@ impl Context {
     fn err_unexpected(&self, arg: RawArg<'_>) -> Error {
         let mut w = Writer::new(true);
         arg.write_to(&mut w);
-        self.err(ErrorKind::UnexpectedArg {
-            arg: w.finish_string(),
-        })
+        self.err(ErrorKind::UnexpectedArg(w.finish_string()))
     }
 
     fn version_or_help_request(&self) -> Result<()> {

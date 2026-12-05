@@ -125,7 +125,7 @@ impl Error {
                 self.argname(*arg, w);
                 w.write_str(" does not take a value");
             }
-            ErrorKind::UnexpectedArg { arg } => {
+            ErrorKind::UnexpectedArg(arg) => {
                 w.write_str("unexpected ");
                 w.write_str(arg);
             }
@@ -184,9 +184,7 @@ pub enum ErrorKind {
     },
     /// Argument doesn't take a value, but `--arg=...` was passed.
     UnexpectedArgValue(usize),
-    UnexpectedArg {
-        arg: String,
-    },
+    UnexpectedArg(String),
     /// A non-repeating argument was provided multiple times. The [`usize`] is the argument index in
     /// the `CommandDesc`.
     DuplicateArg(usize),
@@ -213,7 +211,7 @@ impl ErrorKind {
             ErrorKind::HelpRequested
             | ErrorKind::VersionRequested
             | ErrorKind::Utf8Error(..)
-            | ErrorKind::UnexpectedArg { .. }
+            | ErrorKind::UnexpectedArg(..)
             | ErrorKind::MissingSubcommand
             | ErrorKind::UnknownSubcommand(..) => None,
         }
@@ -231,7 +229,7 @@ impl ErrorKind {
             | ErrorKind::Utf8Error(..)
             | ErrorKind::ValueParseError { .. }
             | ErrorKind::UnexpectedArgValue { .. }
-            | ErrorKind::UnexpectedArg { .. } => false,
+            | ErrorKind::UnexpectedArg(..) => false,
         }
     }
 }
