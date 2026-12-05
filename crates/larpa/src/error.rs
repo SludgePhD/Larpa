@@ -304,7 +304,7 @@ impl<'a> Reporter<'a> {
     /// The provided type has to implement [`IsTerminal`] for automatic colorization to work.
     /// To output to something that does not implement [`IsTerminal`], use [`Reporter::raw_output`].
     pub fn output<W: io::Write + IsTerminal + 'a>(self, w: W) -> Self {
-        let colors_supported = colors_supported(&w);
+        let colors_supported = colors_supported(w.is_terminal());
         Self {
             out: Box::new(w),
             colors_supported,
