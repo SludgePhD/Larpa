@@ -1,7 +1,7 @@
 <pre><code>$ grit --help
 The gritty content tracker.
 
-<b>grit</b> [--version] [--help] [-c/--config &lt;CONFIG&gt;] <b>push</b>|<b>pull</b>|<b>status</b>|<b>...</b>
+<b>grit</b> [--version] [--help] [-c/--config &lt;CONFIG&gt;] <b>push</b>|<b>pull</b>|<b>status</b>|<b>help</b>|<b>...</b>
 
 <b>OPTIONS</b>:
   <b>-c, --config</b>=CONFIG  Path to the configuration file.
@@ -12,4 +12,5 @@ The gritty content tracker.
   <b>push</b>    Push changes.
   <b>pull</b>    Pull changes.
   <b>status</b>  Show file status.
+  <b>help</b>    Print help information.
 </code></pre>

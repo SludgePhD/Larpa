@@ -20,9 +20,9 @@ use std::ffi::OsStr;
 
 use crate::{
     Context, Error,
-    desc::ArgumentDesc,
+    desc::{ArgumentDesc, CommandDesc},
     error::ErrorKind,
-    private::{ArgSource, Result},
+    private::{ArgSource, ContextExt, Result},
     raw_parser::{ParseState, RawArg},
 };
 
@@ -47,7 +47,7 @@ pub fn parse_command_args(
 ) -> Result<()> {
     let desc = cx.command_desc().clone();
     let args = desc.args();
-    // Clone the `Rc` so that we can borrow from the raw arguments.
+    // Clone the `Arc` so that we can borrow from the raw arguments.
     let chunks = cx.chunks().clone();
 
     let mut next_positional = 0;
@@ -105,6 +105,49 @@ pub fn parse_command_args(
 
     cx.version_or_help_request()?;
     Ok(())
+}
+
+/// Handles the auto-generated `help` subcommand.
+///
+/// Consumes the remaining subcommand names, descends into the corresponding [`CommandDesc`]s, and
+/// returns a [`HelpRequested`][ErrorKind::HelpRequested] error for the deepest command reached.
+/// This makes `cmd help` behave like `cmd --help`, and `cmd help subcmd` behave like
+/// `cmd --help subcmd` or `cmd subcmd --help`.
+#[inline(never)]
+pub fn help_subcommand(cx: &mut Context, p: &mut ParseState) -> Error {
+    let chunks = cx.chunks().clone();
+
+    loop {
+        let (arg, state) = match p.peek_next(&chunks) {
+            Ok(v) => v,
+            Err(e) => return cx.err(e),
+        };
+
+        match arg {
+            RawArg::Eof => break,
+            RawArg::Value(value) => {
+                *p = state;
+
+                let Some(desc) = find_subcommand_desc(cx.command_desc(), value) else {
+                    return cx.err(ErrorKind::UnknownSubcommand(value.to_os_string()));
+                };
+
+                *cx = cx.for_subcommand(value, desc);
+            }
+            _ => return cx.err_unexpected(arg),
+        }
+    }
+
+    cx.err(ErrorKind::HelpRequested)
+}
+
+/// Looks up a subcommand by name in the command's description.
+#[inline(never)]
+fn find_subcommand_desc(desc: &CommandDesc, cmd: &OsStr) -> Option<CommandDesc> {
+    desc.subcommands()
+        .iter()
+        .find(|sub| sub.canonical_name().as_bytes() == cmd.as_encoded_bytes())
+        .map(|sub| sub.0.clone())
 }
 
 /// Looks up the argument with the given short or long name.

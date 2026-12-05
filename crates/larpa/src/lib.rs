@@ -124,8 +124,15 @@
 //! An `enum` of subcommands can be embedded in a `struct` by marking a field with
 //! [`#[larpa(subcommand)]`][subcommand].
 //!
+//! By default, an `enum` also gets a `help` subcommand that prints the command's help output.
+//! It accepts nested subcommand names, so `cmd help subcommand` prints the help of `subcommand`.
+//! The generated subcommand is omitted if the enum has
+//! [`#[larpa(no_generate_help)]`][no_generate_help], or if it already defines a subcommand named
+//! `help`.
+//!
 //! [fallback]: crate::attrs::variant::fallback
 //! [discover]: crate::attrs::variant::discover
+//! [no_generate_help]: crate::attrs::top_level::no_generate_help
 //!
 //! ```
 //! use larpa::Command;

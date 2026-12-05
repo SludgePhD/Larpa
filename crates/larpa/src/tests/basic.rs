@@ -466,7 +466,7 @@ fn cfgs() {
         expect![[r#"
             <red>error</red>: unknown subcommand `nope`
 
-            <b>usage</b>: <b>my-cmd</b> [--help] [--arg2=<ARG>] <u><b>yep</b></u>
+            <b>usage</b>: <b>my-cmd</b> [--help] [--arg2=<ARG>] <u><b>yep</b></u>|<u><b>help</b></u>
         "#]],
     );
 }

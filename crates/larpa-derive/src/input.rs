@@ -28,6 +28,9 @@ pub struct Input {
     /// variant that represents the command itself, so it needs this argument separately.
     pub enum_help_arg: Option<Arg>,
 
+    /// Whether a synthetic `help` subcommand should be generated for this `enum`.
+    pub auto_help_subcommand: bool,
+
     /// If this is an `enum` with a `#[larpa(fallback)]` variant, stores that variant's name.
     pub fallback_variant: Option<FallbackVariant>,
 
@@ -202,6 +205,11 @@ impl Input {
             None
         };
 
+        // Just like a user-defined `--help` flag takes precedence over the generated one, a
+        // user-defined `help` subcommand suppresses the generated one.
+        let auto_help_subcommand =
+            is_enum && auto_help && variants.iter().all(|v| v.subcommand_name != "help");
+
         let meta = Metadata::get();
         let license = license.unwrap_or(meta.pkg_license);
         let homepage = homepage.unwrap_or(meta.pkg_homepage);
@@ -212,6 +220,7 @@ impl Input {
             emit_tests: test,
             variants,
             enum_help_arg,
+            auto_help_subcommand,
             fallback_variant,
             is_enum,
             canonical_name: name,

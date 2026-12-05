@@ -23,7 +23,7 @@ fn basic_subcommands() {
         expect![[r#"
             <red>error</red>: a subcommand is required
 
-            <b>usage</b>: <b>my-cmd</b> [--help] <u><b>sub1</b></u>|<u><b>sub2</b></u>
+            <b>usage</b>: <b>my-cmd</b> [--help] <u><b>sub1</b></u>|<u><b>sub2</b></u>|<u><b>help</b></u>
         "#]],
     );
     check_err::<MyCmd>(
@@ -31,7 +31,7 @@ fn basic_subcommands() {
         expect![[r#"
             <red>error</red>: unknown subcommand `other`
 
-            <b>usage</b>: <b>my-cmd</b> [--help] <u><b>sub1</b></u>|<u><b>sub2</b></u>
+            <b>usage</b>: <b>my-cmd</b> [--help] <u><b>sub1</b></u>|<u><b>sub2</b></u>|<u><b>help</b></u>
         "#]],
     );
 }
@@ -56,7 +56,7 @@ fn subcommand_args() {
         expect![[r#"
             <red>error</red>: a subcommand is required
 
-            <b>usage</b>: <b>my-cmd</b> [--help] <u><b>sub1</b></u>|<u><b>sub2</b></u>
+            <b>usage</b>: <b>my-cmd</b> [--help] <u><b>sub1</b></u>|<u><b>sub2</b></u>|<u><b>help</b></u>
         "#]],
     );
     check_err::<MyCmd>(
@@ -64,7 +64,7 @@ fn subcommand_args() {
         expect![[r#"
             <red>error</red>: unknown subcommand `weirdcmd`
 
-            <b>usage</b>: <b>my-cmd</b> [--help] <u><b>sub1</b></u>|<u><b>sub2</b></u>
+            <b>usage</b>: <b>my-cmd</b> [--help] <u><b>sub1</b></u>|<u><b>sub2</b></u>|<u><b>help</b></u>
         "#]],
     );
     assert_eq!(
@@ -197,8 +197,9 @@ fn fallback() {
 
 #[test]
 fn subcommand_field() {
+    ///
     #[derive(Debug, PartialEq, Command)]
-    #[larpa(crate = "crate")]
+    #[larpa(crate = "crate", no_repository, no_license)]
     struct Cmd {
         #[larpa(flag, name = "-a")]
         arg: u8,
@@ -241,7 +242,24 @@ fn subcommand_field() {
         expect![[r#"
             <red>error</red>: a subcommand is required
 
-            <b>usage</b>: <b>cmd</b> [-a] [--help] <u><b>list</b></u>|<u><b>status</b></u>
+            <b>usage</b>: <b>cmd</b> [-a] [--help] <u><b>list</b></u>|<u><b>status</b></u>|<u><b>help</b></u>
+        "#]],
+    );
+
+    // The generated `help` subcommand also applies to subcommand enums embedded in structs.
+    check_err::<Cmd>(
+        ["cmd", "help"],
+        expect![[r#"
+            <b>cmd</b> [-a] [--help] <b>list</b>|<b>status</b>|<b>help</b>
+
+            <b>OPTIONS</b>:
+              <b>-a</b>
+              <b>    --help</b>  Print help information.
+
+            <b>SUBCOMMANDS</b>:
+              <b>list</b>
+              <b>status</b>
+              <b>help</b>    Print help information.
         "#]],
     );
 }
@@ -305,7 +323,7 @@ fn with_required_arg() {
         expect![[r#"
             <red>error</red>: missing argument `<yellow><i>-a</i></yellow>`
 
-            <b>usage</b>: <b>cmd</b> [--help] <b><u>-a <ARG></b></u> <b>list</b>|<b>status</b>
+            <b>usage</b>: <b>cmd</b> [--help] <b><u>-a <ARG></b></u> <b>list</b>|<b>status</b>|<b>help</b>
         "#]],
     );
     check_err::<Cmd>(
@@ -313,7 +331,7 @@ fn with_required_arg() {
         expect![[r#"
             <red>error</red>: missing argument `<yellow><i>-a</i></yellow>`
 
-            <b>usage</b>: <b>cmd</b> [--help] <b><u>-a <ARG></b></u> <b>list</b>|<b>status</b>
+            <b>usage</b>: <b>cmd</b> [--help] <b><u>-a <ARG></b></u> <b>list</b>|<b>status</b>|<b>help</b>
         "#]],
     );
 
@@ -322,7 +340,7 @@ fn with_required_arg() {
         expect![[r#"
             <red>error</red>: argument `<yellow><i>-a</i></yellow>` requires a value
 
-            <b>usage</b>: <b>cmd</b> [--help] <b><u>-a <ARG></b></u> <b>list</b>|<b>status</b>
+            <b>usage</b>: <b>cmd</b> [--help] <b><u>-a <ARG></b></u> <b>list</b>|<b>status</b>|<b>help</b>
         "#]],
     );
 
@@ -331,7 +349,7 @@ fn with_required_arg() {
         expect![[r#"
             <red>error</red>: a subcommand is required
 
-            <b>usage</b>: <b>cmd</b> [--help] <b>-a <ARG></b> <u><b>list</b></u>|<u><b>status</b></u>
+            <b>usage</b>: <b>cmd</b> [--help] <b>-a <ARG></b> <u><b>list</b></u>|<u><b>status</b></u>|<u><b>help</b></u>
         "#]],
     );
 }
@@ -350,7 +368,7 @@ fn default_discovery() {
         expect![[r#"
             <red>error</red>: a subcommand is required
 
-            <b>usage</b>: <b>cmd</b> [--help] <u><b>...</b></u>
+            <b>usage</b>: <b>cmd</b> [--help] <u><b>help</b></u>|<u><b>...</b></u>
         "#]],
     );
 }
@@ -373,7 +391,7 @@ fn custom_discovery() {
         expect![[r#"
             <red>error</red>: a subcommand is required
 
-            <b>usage</b>: <b>cmd</b> [--help] <u><b>dynamic</b></u>|<u><b>...</b></u>
+            <b>usage</b>: <b>cmd</b> [--help] <u><b>help</b></u>|<u><b>dynamic</b></u>|<u><b>...</b></u>
         "#]],
     );
 }
@@ -405,7 +423,7 @@ fn nested() {
         expect![[r#"
             <red>error</red>: unknown subcommand `wrong`
 
-            <b>usage</b>: <b>cmd sub1 sub2</b> [--help] <u><b>done</b></u>
+            <b>usage</b>: <b>cmd sub1 sub2</b> [--help] <u><b>done</b></u>|<u><b>help</b></u>
         "#]],
     );
     check_err::<Cmd>(
@@ -413,7 +431,7 @@ fn nested() {
         expect![[r#"
             <red>error</red>: a subcommand is required
 
-            <b>usage</b>: <b>cmd sub1 sub2</b> [--help] <u><b>done</b></u>
+            <b>usage</b>: <b>cmd sub1 sub2</b> [--help] <u><b>done</b></u>|<u><b>help</b></u>
         "#]],
     );
     check_err::<Cmd>(
@@ -421,7 +439,7 @@ fn nested() {
         expect![[r#"
             <red>error</red>: a subcommand is required
 
-            <b>usage</b>: <b>cmd sub1</b> [--help] <u><b>sub2</b></u>
+            <b>usage</b>: <b>cmd sub1</b> [--help] <u><b>sub2</b></u>|<u><b>help</b></u>
         "#]],
     );
     check_err::<Cmd>(
@@ -429,7 +447,7 @@ fn nested() {
         expect![[r#"
             <red>error</red>: a subcommand is required
 
-            <b>usage</b>: <b>cmd</b> [--help] <u><b>sub1</b></u>
+            <b>usage</b>: <b>cmd</b> [--help] <u><b>sub1</b></u>|<u><b>help</b></u>
         "#]],
     );
 }
@@ -448,7 +466,7 @@ fn top_level_help_flag() {
     check_err::<Git>(
         ["git", "--help"],
         expect![[r#"
-            <b>git</b> [--help] <b>status</b>|<b>push</b>|<b>pull</b>
+            <b>git</b> [--help] <b>status</b>|<b>push</b>|<b>pull</b>|<b>help</b>
 
             <b>OPTIONS</b>:
               <b>    --help</b>  Print help information.
@@ -457,6 +475,7 @@ fn top_level_help_flag() {
               <b>status</b>
               <b>push</b>
               <b>pull</b>
+              <b>help</b>    Print help information.
         "#]],
     );
 
@@ -483,7 +502,7 @@ fn top_level_help_flag() {
     check_err::<GitWrapper>(
         ["git", "--help"],
         expect![[r#"
-            <b>git</b> [--help] <b>status</b>|<b>push</b>|<b>pull</b>
+            <b>git</b> [--help] <b>status</b>|<b>push</b>|<b>pull</b>|<b>help</b>
 
             <b>OPTIONS</b>:
               <b>    --help</b>  Print help information.
@@ -492,8 +511,138 @@ fn top_level_help_flag() {
               <b>status</b>
               <b>push</b>
               <b>pull</b>
+              <b>help</b>    Print help information.
         "#]],
     );
+}
+
+#[test]
+fn help_subcommand() {
+    ///
+    #[derive(Debug, PartialEq, Command)]
+    #[larpa(crate = "crate", no_repository, no_license)]
+    enum Git {
+        Status,
+        Push {
+            /// Force-overwrite the remote ref.
+            #[larpa(flag, name = ["-f", "--force"])]
+            force: bool,
+
+            /// The remote to push to.
+            remote: String,
+        },
+    }
+
+    assert_eq!(Git::DESC.subcommands().len(), 3);
+    assert_eq!(Git::DESC.subcommands()[2].canonical_name(), "help");
+
+    // `cmd help` behaves like `cmd --help`
+    check_err::<Git>(
+        ["git", "help"],
+        expect![[r#"
+            <b>git</b> [--help] <b>status</b>|<b>push</b>|<b>help</b>
+
+            <b>OPTIONS</b>:
+              <b>    --help</b>  Print help information.
+
+            <b>SUBCOMMANDS</b>:
+              <b>status</b>
+              <b>push</b>
+              <b>help</b>    Print help information.
+        "#]],
+    );
+
+    // `cmd help <subcommand>` shows the subcommand's help, just like `--help <subcommand>`
+    check_err::<Git>(
+        ["git", "help", "push"],
+        expect![[r#"
+            <b>git push</b> [-f] [--force] [--help] <b><REMOTE></b>
+
+            <b>ARGUMENTS</b>:
+              <b>REMOTE</b>  The remote to push to.
+
+            <b>OPTIONS</b>:
+              <b>-f, --force</b>  Force-overwrite the remote ref.
+              <b>    --help</b>   Print help information.
+        "#]],
+    );
+
+    // Unknown subcommands are still reported as such.
+    check_err::<Git>(
+        ["git", "help", "nope"],
+        expect![[r#"
+            <red>error</red>: unknown subcommand `nope`
+
+            <b>usage</b>: <b>git</b> [--help] <u><b>status</b></u>|<u><b>push</b></u>|<u><b>help</b></u>
+        "#]],
+    );
+
+    // Nested subcommands can be selected too.
+    #[derive(Debug, PartialEq, Command)]
+    #[larpa(crate = "crate", no_repository, no_license)]
+    enum Outer {
+        Inner(Inner),
+    }
+
+    #[derive(Debug, PartialEq, Command)]
+    #[larpa(crate = "crate", no_repository, no_license)]
+    enum Inner {
+        Leaf,
+    }
+
+    check_err::<Outer>(
+        ["outer", "help", "inner", "leaf"],
+        expect![[r#"
+            <b>outer inner leaf</b> [--help]
+
+            <b>OPTIONS</b>:
+              <b>    --help</b>  Print help information.
+        "#]],
+    );
+}
+
+#[test]
+fn user_defined_help_subcommand() {
+    ///
+    #[derive(Debug, PartialEq, Command)]
+    #[larpa(crate = "crate", no_repository, no_license)]
+    enum MyCmd {
+        Status,
+        Help,
+    }
+
+    // The user-defined `help` subcommand takes precedence over the generated one.
+    assert_eq!(MyCmd::from_iter(["my-cmd", "help"]), MyCmd::Help);
+    assert_eq!(MyCmd::DESC.subcommands().len(), 2);
+
+    check_err::<MyCmd>(
+        ["my-cmd", "--help"],
+        expect![[r#"
+            <b>my-cmd</b> [--help] <b>status</b>|<b>help</b>
+
+            <b>OPTIONS</b>:
+              <b>    --help</b>  Print help information.
+
+            <b>SUBCOMMANDS</b>:
+              <b>status</b>
+              <b>help</b>
+        "#]],
+    );
+}
+
+#[test]
+fn custom_named_help_subcommand() {
+    ///
+    #[derive(Debug, PartialEq, Command)]
+    #[larpa(crate = "crate", no_repository, no_license)]
+    enum MyCmd {
+        Status,
+        #[larpa(name = "help")]
+        Other,
+    }
+
+    assert_eq!(MyCmd::from_iter(["my-cmd", "help"]), MyCmd::Other);
+    assert_eq!(MyCmd::DESC.subcommands().len(), 2);
 }
 
 #[test]
@@ -522,6 +671,16 @@ fn help_opt_out() {
             <red>error</red>: unexpected argument `--help`
 
             <b>usage</b>: <b>git status</b>
+        "#]],
+    );
+
+    // The generated `help` subcommand is opted out as well.
+    check_err::<Git>(
+        ["git", "help"],
+        expect![[r#"
+            <red>error</red>: unknown subcommand `help`
+
+            <b>usage</b>: <b>git</b> <u><b>status</b></u>|<u><b>push</b></u>|<u><b>pull</b></u>
         "#]],
     );
 }

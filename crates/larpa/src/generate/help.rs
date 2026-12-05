@@ -480,7 +480,7 @@ mod tests {
                 Lousy ARgument PArser
 
                 mycmd [--help] [--defaulted2=<DFL2>] [--defaulted=<DFL>] --long=<LONG> -s <SHORT> -m/--mixed <MIXED>
-                      <POS> <POSITIONAL2> <POSITIONAL3> [list|documented|undocumented]
+                      <POS> <POSITIONAL2> <POSITIONAL3> [list|documented|undocumented|help]
 
                 ARGUMENTS:
                   POS          Documented positional with a long text that requires wrapping after the line runs on
@@ -510,6 +510,7 @@ mod tests {
 
                                 With two paragraphs.
                   undocumented
+                  help          Print help information.
             "#]],
         );
     }
@@ -541,13 +542,14 @@ mod tests {
             expect![[r#"
                 Lousy ARgument PArser
 
-                <b>subcmds</b> [--help] <b>builtin</b>|<b>name</b>|<b>path</b>|<b>desc</b>|<b>both</b>|<b>...</b>
+                <b>subcmds</b> [--help] <b>builtin</b>|<b>help</b>|<b>name</b>|<b>path</b>|<b>desc</b>|<b>both</b>|<b>...</b>
 
                 <b>OPTIONS</b>:
                   <b>    --help</b>  Print help information.
 
                 <b>SUBCOMMANDS</b>:
                   <b>builtin</b>
+                  <b>help</b>     Print help information.
                   <b>name</b>
                   <b>path</b>     some/path/to/file.exe
                   <b>desc</b>     Description

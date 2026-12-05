@@ -418,7 +418,7 @@ mod tests {
         }
 
         check::<Git>(expect![[r#"
-            <b>usage</b>: <b>git</b> [--help] <b>push</b>|<b>pull</b>|<b>commit</b>
+            <b>usage</b>: <b>git</b> [--help] <b>push</b>|<b>pull</b>|<b>commit</b>|<b>help</b>
         "#]]);
 
         #[derive(Command)]
@@ -433,7 +433,7 @@ mod tests {
         }
 
         check::<Outer>(expect![[r#"
-            <b>usage</b>: <b>gitwrap</b> [-f] [--help] <b>push</b>|<b>pull</b>|<b>commit</b>
+            <b>usage</b>: <b>gitwrap</b> [-f] [--help] <b>push</b>|<b>pull</b>|<b>commit</b>|<b>help</b>
         "#]]);
 
         #[derive(Command)]
@@ -448,7 +448,7 @@ mod tests {
         }
 
         check::<Opt>(expect![[r#"
-            <b>usage</b>: <b>opt</b> [-f] [--help] [push|pull|commit]
+            <b>usage</b>: <b>opt</b> [-f] [--help] [push|pull|commit|help]
         "#]]);
     }
 
@@ -463,7 +463,7 @@ mod tests {
         }
 
         check::<OnlyFallback>(expect![[r#"
-            <b>usage</b>: <b>fallback-cmd</b> [--help] <b>...</b>
+            <b>usage</b>: <b>fallback-cmd</b> [--help] <b>help</b>|<b>...</b>
         "#]]);
 
         #[derive(Command)]
@@ -477,7 +477,7 @@ mod tests {
         }
 
         check::<Cmd>(expect![[r#"
-            <b>usage</b>: <b>cmd</b> [--help] <b>list</b>|<b>status</b>|<b>...</b>
+            <b>usage</b>: <b>cmd</b> [--help] <b>list</b>|<b>status</b>|<b>help</b>|<b>...</b>
         "#]]);
 
         #[derive(Command)]
@@ -489,7 +489,7 @@ mod tests {
         }
 
         check::<Embed>(expect![[r#"
-            <b>usage</b>: <b>embed</b> [--help] <b>list</b>|<b>status</b>|<b>...</b>
+            <b>usage</b>: <b>embed</b> [--help] <b>list</b>|<b>status</b>|<b>help</b>|<b>...</b>
         "#]]);
 
         #[derive(Command)]
@@ -501,7 +501,7 @@ mod tests {
         }
 
         check::<EmbedOpt>(expect![[r#"
-            <b>usage</b>: <b>embed</b> [--help] [list|status|...]
+            <b>usage</b>: <b>embed</b> [--help] [list|status|help|...]
         "#]]);
     }
 }

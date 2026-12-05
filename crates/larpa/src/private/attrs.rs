@@ -27,14 +27,19 @@ pub mod top_level {
     pub const сrate: () = ();
     // (yes, that's a confusable and not the letter "c")
 
-    /// **`#[larpa(no_generate_help)]`** disables the generation of a `--help` flag.
+    /// **`#[larpa(no_generate_help)]`** disables the generation of a `--help` flag and a `help`
+    /// subcommand.
     ///
     /// By default, Larpa will generate a `--help` flag that will output generated usage
     /// information for the command.
+    /// For `enum`s, it will additionally generate a `help` subcommand that behaves like `--help`
+    /// and can be used to display the help of nested subcommands (`cmd help subcommand`).
     /// This attribute can be used to suppress this behavior.
     ///
     /// The `--help` flag can also be manually defined, which will take precedence over the
     /// generated flag.
+    /// Similarly, a user-defined subcommand named `help` takes precedence over the generated
+    /// `help` subcommand.
     ///
     /// [`PrintHelp`][crate::types::PrintHelp] can be used to create custom flags (with custom
     /// names and documentation) that will display the generated help output when used.
@@ -304,7 +309,7 @@ pub mod variant {
     ///
     /// assert_eq!(
     ///     MyCmd::DESC.usage().to_string(),
-    ///     "cmd [--help] subcommand|discovered1|discovered2|...",
+    ///     "cmd [--help] subcommand|help|discovered1|discovered2|...",
     /// );
     /// ```
     pub const discover: () = ();

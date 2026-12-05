@@ -88,6 +88,18 @@ impl<'a> Codegen<'a> {
             };
 
             let enum_desc = self.build_enum_desc();
+            let help_subcommand = if self.input.auto_help_subcommand {
+                // The synthetic `help` subcommand is appended after all user-defined subcommands.
+                let idx = syn::LitInt::new(&self.input.variants.len().to_string(), ident.span());
+                quote! {
+                    if __idx == #idx {
+                        return #private::Err(#private::help_subcommand(__cx, __p));
+                    }
+                }
+            } else {
+                TokenStream2::new()
+            };
+
             subcommand_impl = quote! {
                 impl #private::Subcommands for #ident {
                     const ENUM_DESC: #private::SubcommandEnumDesc = #enum_desc;
@@ -102,6 +114,7 @@ impl<'a> Codegen<'a> {
                             __cmd,
                         ) {
                             #private::Some((__idx, __desc)) => {
+                                #help_subcommand
                                 let mut __subcx = __cx.for_subcommand(__cmd, __desc);
                                 let __cx = &mut __subcx;
                                 match __idx {
@@ -568,12 +581,15 @@ impl<'a> Codegen<'a> {
         assert!(self.input.is_enum);
 
         let private = &self.private;
-        let descs = self
+        let mut descs = self
             .input
             .variants
             .iter()
             .map(|v| self.build_subcommand_desc(v))
             .collect::<Vec<_>>();
+        if self.input.auto_help_subcommand {
+            descs.push(self.build_help_subcommand_desc());
+        }
 
         let has_fallback = self.input.fallback_variant.is_some();
         let discover_subcommands = if let Some(var) = &self.input.fallback_variant {
@@ -612,6 +628,22 @@ impl<'a> Codegen<'a> {
                 canonical_name: #name,
                 description: #description,
                 #common
+                info: #private::None,
+            })
+        }
+    }
+
+    /// Builds the descriptor for the synthetic `help` subcommand.
+    fn build_help_subcommand_desc(&self) -> TokenStream2 {
+        let private = &self.private;
+        let description = self.some("Print help information.");
+        quote! {
+            #private::CommandDescImpl(&#private::CommandDescInner {
+                canonical_name: "help",
+                description: #description,
+                args: &[],
+                subcommand_optional: false,
+                subcommands: #private::None,
                 info: #private::None,
             })
         }

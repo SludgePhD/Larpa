@@ -14,7 +14,7 @@ use crate::desc::{ArgumentName, DiscoveredSubcommand};
 pub use crate::desc::CommandDesc;
 pub use crate::error::ErrorKind;
 pub use crate::flag::{Flag, FlagInternal, InvertibleFlag};
-pub use crate::parser::parse_command_args;
+pub use crate::parser::{help_subcommand, parse_command_args};
 pub use crate::raw_parser::{ParseState, RawArg};
 pub use crate::value::Converter;
 use crate::value::ValueError;
