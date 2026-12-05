@@ -100,8 +100,10 @@ mod tests {
 
     #[test]
     fn discovery_fixtures() {
-        let subcommand_dir =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("src/private/discovery-fixtures");
+        let subcommand_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src/private/discovery-fixtures")
+            .canonicalize()
+            .unwrap();
         assert!(subcommand_dir.exists());
 
         let subcommands = discover_subcommands_with_path(&TestCmd::DESC, &subcommand_dir);
