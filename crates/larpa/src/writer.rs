@@ -69,20 +69,7 @@ impl Writer {
             .wrap();
 
         for frag in iter {
-            for chunk in frag.utf8_chunks() {
-                for (i, ch) in chunk.valid().char_indices() {
-                    match ch {
-                        NBSP => self.buf.push(b' '),
-                        ZWSP => continue,
-                        _ => self
-                            .buf
-                            .extend_from_slice(&chunk.valid().as_bytes()[i..i + ch.len_utf8()]),
-                    }
-                }
-                if !chunk.invalid().is_empty() {
-                    self.buf.extend_from_slice(frag);
-                }
-            }
+            translate(frag, &mut self.buf);
         }
 
         self.paragraph.clear();
@@ -106,12 +93,12 @@ impl Writer {
 
     /// Appends the ANSI escape sequence for `style` to the buffer.
     ///
-    /// Does nothing for [`Style::NONE`]. The sequence is written in one piece so that it is
-    /// stripped correctly when colors are disabled.
+    /// Does nothing for [`Style::NONE`], or when colors are disabled.
     #[inline(never)]
     pub(crate) fn write_style(&mut self, style: Style) {
-        let (buf, len) = style.to_bytes();
-        self.write_bytes(&buf[..len]);
+        if style.0 != 0 && self.enable_color {
+            style.write_to(&mut self.paragraph);
+        }
     }
 
     /// Appends `body` wrapped in `style` and a trailing [`RESET`].
@@ -153,6 +140,25 @@ impl Writer {
             if !chunk.invalid().is_empty() {
                 self.paragraph.extend_from_slice("\u{fffe}".as_bytes());
             }
+        }
+    }
+}
+
+/// Copies `frag` to `out`, replacing [`NBSP`] with a regular space and removing [`ZWSP`].
+fn translate(frag: &[u8], out: &mut Vec<u8>) {
+    const NBSP_BYTES: &[u8] = b"\xC2\xA0";
+    const ZWSP_BYTES: &[u8] = b"\xE2\x80\x8B";
+
+    let mut rest = frag;
+    while let Some((&byte, tail)) = rest.split_first() {
+        if byte == NBSP_BYTES[0] && tail.starts_with(&NBSP_BYTES[1..]) {
+            out.push(b' ');
+            rest = &tail[1..];
+        } else if byte == ZWSP_BYTES[0] && tail.starts_with(&ZWSP_BYTES[1..]) {
+            rest = &tail[2..];
+        } else {
+            out.push(byte);
+            rest = tail;
         }
     }
 }
@@ -199,42 +205,36 @@ impl Style {
     /// No change to style.
     pub const NONE: Style = Style(0);
 
-    fn to_bytes(&self) -> ([u8; 128], usize) {
+    /// Appends the ANSI escape sequence for this style to `out`.
+    ///
+    /// The bit index of every set bit is the ANSI code that is emitted for it.
+    fn write_to(&self, out: &mut Vec<u8>) {
         if self.0 == 0 {
-            return ([0; _], 0);
+            return;
         }
 
-        let mut buf = [0; 128];
-        let mut len = 0;
-        buf[len] = b'\x1b';
-        buf[len + 1] = b'[';
-        len += 2;
-
+        out.extend_from_slice(b"\x1b[");
         let mut first = true;
-        for bit in 0..64u64 {
-            if self.0 & (1 << bit) == 0 {
-                continue;
-            }
+        let mut bits = self.0;
+        let mut code = 0u8;
+        while bits != 0 {
+            if bits & 1 != 0 {
+                if !first {
+                    out.push(b';');
+                }
+                first = false;
 
-            if !first {
-                buf[len] = b';';
-                len += 1;
+                if code < 10 {
+                    out.push(b'0' + code);
+                } else {
+                    out.push(b'0' + code / 10);
+                    out.push(b'0' + code % 10);
+                }
             }
-            first = false;
-
-            if bit < 10 {
-                buf[len] = b'0' + bit as u8;
-                len += 1;
-            } else {
-                buf[len] = b'0' + (bit / 10) as u8;
-                buf[len + 1] = b'0' + (bit % 10) as u8;
-                len += 2;
-            }
+            bits >>= 1;
+            code += 1;
         }
-
-        buf[len] = b'm';
-        len += 1;
-        (buf, len)
+        out.push(b'm');
     }
 }
 
@@ -253,8 +253,9 @@ impl ops::BitOrAssign for Style {
 
 impl fmt::Display for Style {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (buf, used) = self.to_bytes();
-        f.write_str(str::from_utf8(&buf[..used]).unwrap())
+        let mut buf = Vec::new();
+        self.write_to(&mut buf);
+        f.write_str(str::from_utf8(&buf).unwrap())
     }
 }
 
