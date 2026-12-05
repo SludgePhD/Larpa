@@ -50,11 +50,7 @@ pub fn parse_command_args(
     // Clone the `Rc` so that we can borrow from the raw arguments.
     let chunks = cx.chunks().clone();
 
-    let mut next_positional = args
-        .iter()
-        .enumerate()
-        .filter(|(_, arg)| arg.is_positional())
-        .peekable();
+    let mut next_positional = 0;
     loop {
         let arg = match p.peek_next(&chunks) {
             Ok((arg, state)) => {
@@ -66,20 +62,8 @@ pub fn parse_command_args(
 
         match arg {
             RawArg::Short(_) | RawArg::Long(_) => {
-                let idx = match arg {
-                    RawArg::Short(short) => {
-                        match args.iter().position(|arg| arg.short() == Some(short)) {
-                            Some(idx) => idx,
-                            None => return Err(cx.err_unexpected(RawArg::Short(short))),
-                        }
-                    }
-                    RawArg::Long(long) => {
-                        match args.iter().position(|arg| arg.long() == Some(long)) {
-                            Some(idx) => idx,
-                            None => return Err(cx.err_unexpected(RawArg::Long(long))),
-                        }
-                    }
-                    _ => unreachable!(),
+                let Some(idx) = find_arg(args, &arg) else {
+                    return Err(cx.err_unexpected(arg));
                 };
                 let raw = if args[idx].takes_value() {
                     match p.peek_value(&chunks) {
@@ -97,11 +81,16 @@ pub fn parse_command_args(
             }
             RawArg::Value(value) => {
                 // Either a positional argument or a subcommand.
-                if let Some((idx, arg)) = next_positional.peek() {
-                    handle_arg(cx, set, &args[*idx], *idx, Some(value))?;
+                while next_positional < args.len() && !args[next_positional].is_positional() {
+                    next_positional += 1;
+                }
 
-                    if !arg.is_repeating() {
-                        next_positional.next();
+                if next_positional < args.len() {
+                    let idx = next_positional;
+                    handle_arg(cx, set, &args[idx], idx, Some(value))?;
+
+                    if !args[idx].is_repeating() {
+                        next_positional += 1;
                     }
                 } else if let Some(parse_subcommand) = parse_subcommand {
                     parse_subcommand(value, cx, p)?;
@@ -116,6 +105,16 @@ pub fn parse_command_args(
 
     cx.version_or_help_request()?;
     Ok(())
+}
+
+/// Looks up the argument with the given short or long name.
+#[inline(never)]
+fn find_arg(args: &[ArgumentDesc], arg: &RawArg<'_>) -> Option<usize> {
+    match arg {
+        RawArg::Short(short) => args.iter().position(|arg| arg.short() == Some(*short)),
+        RawArg::Long(long) => args.iter().position(|arg| arg.long() == Some(*long)),
+        RawArg::Value(_) | RawArg::Eof => None,
+    }
 }
 
 /// Handles one occurrence of the argument at `idx`.
