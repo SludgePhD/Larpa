@@ -7,7 +7,10 @@ use std::{
     str,
 };
 
-use crate::{error::ErrorKind, writer::Writer};
+use crate::{
+    error::ErrorKind,
+    writer::{ITALIC, Writer, YELLOW},
+};
 
 // FIXME: uses a little bit of unsafe for `from_encoded_bytes_unchecked`
 // Once `os_str_slice` is stable we can get rid of that.
@@ -44,18 +47,26 @@ impl<'a> RawArg<'a> {
     pub(crate) fn write_to(&self, w: &mut Writer) {
         match self {
             RawArg::Short(ch) => {
-                w.write_str("argument `-");
-                w.write_char(*ch);
+                w.write_str("argument `");
+                w.write_styled(YELLOW | ITALIC, |w| {
+                    w.write_str("-");
+                    w.write_char(*ch);
+                });
                 w.write_str("`");
             }
             RawArg::Long(name) => {
-                w.write_str("argument `--");
-                w.write_str(name);
+                w.write_str("argument `");
+                w.write_styled(YELLOW | ITALIC, |w| {
+                    w.write_str("--");
+                    w.write_str(name);
+                });
                 w.write_str("`");
             }
             RawArg::Value(os_str) => {
                 w.write_str("argument `");
-                w.write_bytes(os_str.as_encoded_bytes());
+                w.write_styled(YELLOW | ITALIC, |w| {
+                    w.write_bytes(os_str.as_encoded_bytes());
+                });
                 w.write_str("`");
             }
             RawArg::Eof => w.write_str("end of invocation"),

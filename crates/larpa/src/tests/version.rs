@@ -33,7 +33,7 @@ fn print_version() {
     check_err::<MyCmd>(
         ["mycmd", "--invalid"],
         expect![[r#"
-            <red>error</red>: unexpected argument `--invalid`
+            <red>error</red>: unexpected argument `<yellow><i>--invalid</i></yellow>`
 
             <b>usage</b>: <b>mycmd</b> [--version] [--help]
         "#]],

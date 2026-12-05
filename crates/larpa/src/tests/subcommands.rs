@@ -29,7 +29,7 @@ fn basic_subcommands() {
     check_err::<MyCmd>(
         ["my-cmd", "other"],
         expect![[r#"
-            <red>error</red>: unknown subcommand `other`
+            <red>error</red>: unknown subcommand `<yellow><i>other</i></yellow>`
 
             <b>usage</b>: <b>my-cmd</b> [--help] <u><b>sub1</b></u>|<u><b>sub2</b></u>|<u><b>help</b></u>
         "#]],
@@ -62,7 +62,7 @@ fn subcommand_args() {
     check_err::<MyCmd>(
         ["my-cmd", "weirdcmd"],
         expect![[r#"
-            <red>error</red>: unknown subcommand `weirdcmd`
+            <red>error</red>: unknown subcommand `<yellow><i>weirdcmd</i></yellow>`
 
             <b>usage</b>: <b>my-cmd</b> [--help] <u><b>sub1</b></u>|<u><b>sub2</b></u>|<u><b>help</b></u>
         "#]],
@@ -82,7 +82,7 @@ fn subcommand_args() {
     check_err::<MyCmd>(
         ["my-cmd", "sub1", "-s"],
         expect![[r#"
-            <red>error</red>: unexpected argument `-s`
+            <red>error</red>: unexpected argument `<yellow><i>-s</i></yellow>`
 
             <b>usage</b>: <b>my-cmd sub1</b> [-f] [--help]
         "#]],
@@ -103,7 +103,7 @@ fn subcommand_args() {
     check_err::<MyCmd>(
         ["my-cmd", "sub2", "-f"],
         expect![[r#"
-            <red>error</red>: unexpected argument `-f`
+            <red>error</red>: unexpected argument `<yellow><i>-f</i></yellow>`
 
             <b>usage</b>: <b>my-cmd sub2</b> [-s] [--help]
         "#]],
@@ -111,7 +111,7 @@ fn subcommand_args() {
     check_err::<MyCmd>(
         ["my-cmd", "sub2", "bla"],
         expect![[r#"
-            <red>error</red>: unexpected argument `bla`
+            <red>error</red>: unexpected argument `<yellow><i>bla</i></yellow>`
 
             <b>usage</b>: <b>my-cmd sub2</b> [-s] [--help]
         "#]],
@@ -421,7 +421,7 @@ fn nested() {
     check_err::<Cmd>(
         ["cmd", "sub1", "sub2", "wrong"],
         expect![[r#"
-            <red>error</red>: unknown subcommand `wrong`
+            <red>error</red>: unknown subcommand `<yellow><i>wrong</i></yellow>`
 
             <b>usage</b>: <b>cmd sub1 sub2</b> [--help] <u><b>done</b></u>|<u><b>help</b></u>
         "#]],
@@ -571,7 +571,7 @@ fn help_subcommand() {
     check_err::<Git>(
         ["git", "help", "nope"],
         expect![[r#"
-            <red>error</red>: unknown subcommand `nope`
+            <red>error</red>: unknown subcommand `<yellow><i>nope</i></yellow>`
 
             <b>usage</b>: <b>git</b> [--help] <u><b>status</b></u>|<u><b>push</b></u>|<u><b>help</b></u>
         "#]],
@@ -660,7 +660,7 @@ fn help_opt_out() {
     check_err::<Git>(
         ["git", "--help"],
         expect![[r#"
-            <red>error</red>: unexpected argument `--help`
+            <red>error</red>: unexpected argument `<yellow><i>--help</i></yellow>`
 
             <b>usage</b>: <b>git</b> <b>status</b>|<b>push</b>|<b>pull</b>
         "#]],
@@ -668,7 +668,7 @@ fn help_opt_out() {
     check_err::<Git>(
         ["git", "status", "--help"],
         expect![[r#"
-            <red>error</red>: unexpected argument `--help`
+            <red>error</red>: unexpected argument `<yellow><i>--help</i></yellow>`
 
             <b>usage</b>: <b>git status</b>
         "#]],
@@ -678,7 +678,7 @@ fn help_opt_out() {
     check_err::<Git>(
         ["git", "help"],
         expect![[r#"
-            <red>error</red>: unknown subcommand `help`
+            <red>error</red>: unknown subcommand `<yellow><i>help</i></yellow>`
 
             <b>usage</b>: <b>git</b> <u><b>status</b></u>|<u><b>push</b></u>|<u><b>pull</b></u>
         "#]],

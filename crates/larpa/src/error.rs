@@ -145,7 +145,9 @@ impl Error {
             ErrorKind::MissingSubcommand => w.write_str("a subcommand is required"),
             ErrorKind::UnknownSubcommand(cmd) => {
                 w.write_str("unknown subcommand `");
-                w.write_bytes(cmd.as_encoded_bytes());
+                w.write_styled(YELLOW | ITALIC, |w| {
+                    w.write_bytes(cmd.as_encoded_bytes());
+                });
                 w.write_str("`");
             }
         }

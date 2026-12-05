@@ -20,7 +20,7 @@ fn empty() {
     check_err::<MyCmd>(
         ["my-cmd", ""],
         expect![[r#"
-            <red>error</red>: unexpected argument ``
+            <red>error</red>: unexpected argument `<yellow><i></i></yellow>`
 
             <b>usage</b>: <b>my-cmd</b> [--help]
         "#]],
@@ -413,7 +413,7 @@ fn color() {
     check_err::<MyCmd>(
         ["my-cmd", "--color=always", "--wrong"],
         expect![[r#"
-            <red>error</red>: unexpected argument `--wrong`
+            <red>error</red>: unexpected argument `<yellow><i>--wrong</i></yellow>`
 
             <b>usage</b>: <b>my-cmd</b> [--help] [--color=<COLOR>]
         "#]],
@@ -464,7 +464,7 @@ fn cfgs() {
     check_err::<MyCmd>(
         ["my-cmd", "nope"],
         expect![[r#"
-            <red>error</red>: unknown subcommand `nope`
+            <red>error</red>: unknown subcommand `<yellow><i>nope</i></yellow>`
 
             <b>usage</b>: <b>my-cmd</b> [--help] [--arg2=<ARG>] <u><b>yep</b></u>|<u><b>help</b></u>
         "#]],
