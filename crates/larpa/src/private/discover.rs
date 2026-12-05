@@ -12,7 +12,9 @@ pub fn discover_subcommands(desc: &CommandDesc) -> Vec<DiscoveredSubcommand> {
 }
 
 fn discover_subcommands_with_path(desc: &CommandDesc, path: &Path) -> Vec<DiscoveredSubcommand> {
-    let start = format!("{}-", desc.canonical_name());
+    // Avoid `format!` here to reduce binary size overhead.
+    let mut start = desc.canonical_name().to_string();
+    start.push_str("-");
 
     // Not using a `BTreeMap` here due to code size impact.
     let mut out: Vec<DiscoveredSubcommand> = Vec::new();
