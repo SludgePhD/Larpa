@@ -120,6 +120,9 @@ impl Error {
                 w.write_str(": ");
                 w.write_str(error);
             }
+            ErrorKind::ValidationError(error) => {
+                w.write_str(error);
+            }
             ErrorKind::UnexpectedArgValue(arg) => {
                 w.write_str("flag ");
                 self.argname(*arg, w);
@@ -182,6 +185,8 @@ pub enum ErrorKind {
         arg: usize,
         error: String,
     },
+    /// The command failed user-defined validation.
+    ValidationError(String),
     /// Argument doesn't take a value, but `--arg=...` was passed.
     UnexpectedArgValue(usize),
     UnexpectedArg(String),
@@ -212,6 +217,7 @@ impl ErrorKind {
             | ErrorKind::VersionRequested
             | ErrorKind::Utf8Error(..)
             | ErrorKind::UnexpectedArg(..)
+            | ErrorKind::ValidationError(..)
             | ErrorKind::MissingSubcommand
             | ErrorKind::UnknownSubcommand(..) => None,
         }
@@ -228,6 +234,7 @@ impl ErrorKind {
             | ErrorKind::VersionRequested
             | ErrorKind::Utf8Error(..)
             | ErrorKind::ValueParseError { .. }
+            | ErrorKind::ValidationError(..)
             | ErrorKind::UnexpectedArgValue { .. }
             | ErrorKind::UnexpectedArg(..) => false,
         }

@@ -38,6 +38,7 @@ pub struct Input {
 
     pub canonical_name: Option<String>,
     pub description: Option<String>,
+    pub validate: Option<syn::Path>,
     pub version: Option<syn::Expr>,
     pub version_fmt: Option<syn::Path>,
     pub license: Option<String>,
@@ -54,6 +55,7 @@ impl Input {
     pub fn parse(cx: &mut Context, input: &syn::DeriveInput) -> syn::Result<Self> {
         let mut krate = None;
         let mut name = None;
+        let mut validate = None;
         let mut version = None;
         let mut version_fmt = None;
         let mut license = None;
@@ -69,6 +71,9 @@ impl Input {
                 }
                 AttrKind::Name(n) => {
                     name = Some(n);
+                }
+                AttrKind::Validate(path) => {
+                    validate = Some(path);
                 }
                 AttrKind::Version(v) => {
                     version = Some(v);
@@ -225,6 +230,7 @@ impl Input {
             is_enum,
             canonical_name: name,
             description: doc_comment(&input.attrs)?,
+            validate,
             version,
             version_fmt,
             license,
@@ -1183,6 +1189,37 @@ mod tests {
             Some(syn::parse_str("my::parse").unwrap())
         );
         assert!(args.user_args[0].default.is_none());
+    }
+
+    #[test]
+    fn validate() {
+        let strukt: syn::DeriveInput = syn::parse2(quote! {
+            #[larpa(validate = "my::validate")]
+            struct S;
+        })
+        .unwrap();
+        let input = Input::parse(&mut Context::default(), &strukt).unwrap();
+        assert_eq!(
+            input.validate,
+            Some(syn::parse_str("my::validate").unwrap())
+        );
+
+        assert_error(
+            quote! {
+                #[larpa(validate = "my::validate")]
+                value: u8,
+            },
+            expect!["`validate` attribute is not allowed on fields"],
+        );
+        assert_error_top_level(
+            quote! {
+                enum E {
+                    #[larpa(validate = "my::validate")]
+                    Variant,
+                }
+            },
+            expect!["this attribute is not allowed on enum variants"],
+        );
     }
 
     #[test]

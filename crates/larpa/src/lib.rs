@@ -16,7 +16,10 @@
 //! - Automatic generation of styled usage strings and `--help` output.
 //! - Introspectable command description ([`CommandDesc`]).
 //! - Decent IDE support (completion and hover docs for attributes).
-//! - About ~100 KB of binary size overhead (compared to ~500 KB for [clap] and ~30 KB for [argh]).
+//! - About ~50-100 KB of binary size overhead (compared to ~500 KB for [clap] and ~30 KB for [argh]).
+//!
+//! [clap]: https://github.com/clap-rs/clap
+//! [argh]: https://github.com/google/argh
 //!
 //! # Usage
 //!
@@ -34,11 +37,9 @@
 //! [`attrs`]. It is strongly recommended to read the documentation in that module for detailed
 //! information about the attributes.**
 //!
-//! # Examples
+//! # Arguments and Flags
 //!
-//! ## Arguments
-//!
-//! A simple CLI that accepts a few standard flags and a path to a configuration file.
+//! Here is a simple CLI that accepts a few standard flags and a path to a configuration file.
 //!
 //! It demonstrates named and positional arguments, required and optional arguments,
 //! arguments with custom default values, as well as [`Flag`]s and inverted flags.
@@ -93,7 +94,7 @@
 //!
 #![doc = include_str!("snaps/frob-0.txt")]
 //!
-//! ### Value Conversion
+//! ## Value Conversion
 //!
 //! The example above used [`NonZeroU8`] as an argument value, which goes through [`FromStr`],
 //! but Larpa will actually try the following conversion traits, in order of preference (using
@@ -106,20 +107,19 @@
 //! This is done to allow lossless conversion from the [`OsStr`] command-line arguments to
 //! destination types like [`OsString`] or [`PathBuf`].
 //!
-//! [`OsStr`]: std::ffi::OsStr
-//!
 //! Note that *all* of these conversions require that the associated `Error` type implements
 //! `Display`, so that the error can be shown to the user.
 //!
-//! The conversion for an individual argument can be overridden with
-//! [`#[larpa(parse_fn = "…")]`][parse_fn].
+//! The conversion for an individual argument can also be overridden with
+//! [`#[larpa(parse_fn = "…")]`][parse_fn], so that you don't have to create a wrapper type just
+//! to parse a value a bit differently.
 //!
 //! [parse_fn]: crate::attrs::field::parse_fn
-//!
 //! [`NonZeroU8`]: std::num::NonZeroU8
 //! [`FromStr`]: std::str::FromStr
+//! [`OsStr`]: std::ffi::OsStr
 //!
-//! ## Subcommands
+//! # Subcommands
 //!
 //! Subcommands can be created by using `#[derive(Command)]` on an `enum`.
 //!
@@ -204,8 +204,13 @@
 #![doc = include_str!("snaps/grit-pull-help.txt")]
 //!
 //! [subcommand]: crate::attrs::field::subcommand
-//! [clap]: https://github.com/clap-rs/clap
-//! [argh]: https://github.com/google/argh
+//!
+//! # Other Features
+//!
+//! After parsing, the resulting command can be checked by a user-defined function with
+//! [`#[larpa(validate = "…")]`][validate].
+//!
+//! [validate]: crate::attrs::top_level::validate
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // FIXME: these lints cannot be scoped to a single item due to a compiler bug

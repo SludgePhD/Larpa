@@ -8,6 +8,7 @@ mod snap;
 pub mod version;
 
 use std::ffi::OsString;
+use std::fmt;
 
 use crate::desc::{ArgumentName, DiscoveredSubcommand};
 
@@ -45,6 +46,19 @@ pub fn dummy_context() -> Context {
     Context::dummy()
 }
 
+/// Applies a user-provided validation function to a parsed command.
+#[inline(never)]
+pub fn validate<T, E>(
+    cx: &Context,
+    value: T,
+    validate: fn(&Context, T) -> Result<T, E>,
+) -> Result<T>
+where
+    E: fmt::Display,
+{
+    validate(cx, value).map_err(|e| cx.err_validation(e.to_string()))
+}
+
 /// Methods on [`Context`] that are used by macro-generated code.
 ///
 /// Everything that is only needed by the parser itself lives as an inherent (crate-private)
@@ -57,6 +71,7 @@ pub trait ContextExt {
     fn err_unknown_subcommand(&self, cmd: &OsStr) -> Error;
     fn err_duplicate(&self, argidx: usize) -> Error;
     fn err_value(&self, e: ValueError, argidx: usize) -> Error;
+    fn err_validation(&self, error: String) -> Error;
 }
 
 impl ContextExt for Context {
@@ -112,6 +127,10 @@ impl ContextExt for Context {
             arg: argidx,
             error: e,
         })
+    }
+
+    fn err_validation(&self, error: String) -> Error {
+        self.err(ErrorKind::ValidationError(error))
     }
 }
 

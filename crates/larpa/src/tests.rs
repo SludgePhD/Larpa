@@ -2,6 +2,7 @@ mod basic;
 mod defaults;
 mod parse_fn;
 mod subcommands;
+mod validate;
 mod version;
 
 use std::ffi::OsString;

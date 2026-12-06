@@ -55,6 +55,12 @@ impl<'a> Codegen<'a> {
         let private = &self.private;
         let ident = &self.input.ident;
 
+        // Expects a variable `__self` of type `Self`.
+        let validate = match &self.input.validate {
+            Some(validator) => quote!(#private::validate(__cx, __self, #validator)),
+            None => quote!( #private::Ok(__self) ),
+        };
+
         // Unit test assertions are collected into this value.
         let mut unit_test = TokenStream2::new();
 
@@ -81,10 +87,10 @@ impl<'a> Codegen<'a> {
                 Some(var) => {
                     let name = &var.name;
                     quote! {
-                        #private::Ok(#ident::#name(__cx.drain(__cmd, __p)))
+                        #ident::#name(__cx.drain(__cmd, __p))
                     }
                 }
-                None => quote!(#private::Err(__cx.err_unknown_subcommand(__cmd))),
+                None => quote!(return #private::Err(__cx.err_unknown_subcommand(__cmd))),
             };
 
             let enum_desc = self.build_enum_desc();
@@ -109,7 +115,7 @@ impl<'a> Codegen<'a> {
                         __cx: &mut #private::Context,
                         __p: &mut #private::ParseState,
                     ) -> #private::Result<Self> {
-                        match #private::find_subcommand(
+                        let __self = match #private::find_subcommand(
                             &<Self as #private::Subcommands>::ENUM_DESC,
                             __cmd,
                         ) {
@@ -123,7 +129,8 @@ impl<'a> Codegen<'a> {
                                 }
                             }
                             #private::None => #fallback,
-                        }
+                        };
+                        #validate
                     }
                 }
             };
@@ -154,8 +161,8 @@ impl<'a> Codegen<'a> {
                 )?;
 
                 match __subcmd {
-                    #private::Some(__cmd) => #private::Ok(__cmd),
-                    #private::None => #private::Err(__cx.err_missing_subcommand()),
+                    #private::Some(__cmd) => __cmd,
+                    #private::None => return #private::Err(__cx.err_missing_subcommand()),
                 }
             }
         } else {
@@ -197,11 +204,10 @@ impl<'a> Codegen<'a> {
 
                 impl #private::CommandInternal for #ident {
                     fn parse(__cx: &mut #private::Context, __p: &mut #private::ParseState) -> #private::Result<Self> {
-                        {
-                            #ancillary
-                        }
+                        #ancillary
 
-                        #parse_body
+                        let __self = { #parse_body };
+                        #validate
                     }
                 }
                 impl #private::Command for #ident {
@@ -215,7 +221,8 @@ impl<'a> Codegen<'a> {
 
     /// Builds the parsing body for one command or enum variant.
     ///
-    /// The body assumes that `__cx` and `__p` are in scope, and ends with an `Ok(...)` expression.
+    /// The body assumes that `__cx` and `__p` are in scope, evaluates to a block body of type
+    /// `Self`.
     fn build_variant_body(&self, variant: &Variant, unit_test: &mut TokenStream2) -> TokenStream2 {
         let private = &self.private;
         let ident = &self.input.ident;
@@ -224,7 +231,7 @@ impl<'a> Codegen<'a> {
             // `Variant(Subcommand)` forwards to the inner type's implementation.
             let name = &variant.ident;
             return quote! {
-                #private::Ok(#ident::#name(<#ty as #private::CommandInternal>::parse(__cx, __p)?))
+                #ident::#name(<#ty as #private::CommandInternal>::parse(__cx, __p)?)
             };
         }
 
@@ -380,6 +387,8 @@ impl<'a> Codegen<'a> {
     }
 
     /// Builds the code that constructs the final value from the slots.
+    ///
+    /// Returns a block body (sequence of statements, tail expression).
     fn build_finalize(&self, variant: &Variant, unit_test: &mut TokenStream2) -> TokenStream2 {
         let private = &self.private;
         let ident = &self.input.ident;
@@ -495,7 +504,7 @@ impl<'a> Codegen<'a> {
 
             #alive
 
-            #private::Ok(__out)
+            __out
         }
     }
 

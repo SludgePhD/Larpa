@@ -57,6 +57,9 @@ pub(super) enum AttrKind {
     /// `#[larpa(parse_fn = "path::to::function")]`
     ParseFn(syn::Path),
 
+    /// `#[larpa(validate = "path::to::function")]`
+    Validate(syn::Path),
+
     /// `#[larpa(flag)]`
     Flag,
 
@@ -246,6 +249,14 @@ impl Context {
                 let parse_fn = input.parse::<syn::LitStr>()?.parse::<syn::Path>()?;
 
                 AttrKind::ParseFn(parse_fn)
+            }
+            "validate" => {
+                input.parse::<Token![=]>().map_err(|_| {
+                    syn::Error::new(key.span(), format!("`{key}` attribute requires a value"))
+                })?;
+                let validate = input.parse::<syn::LitStr>()?.parse::<syn::Path>()?;
+
+                AttrKind::Validate(validate)
             }
             "inverse_of" => {
                 input.parse::<Token![=]>().map_err(|_| {
@@ -644,6 +655,22 @@ mod tests {
         assert_error_on(
             quote!(#[larpa(parse_fn = my_func)]),
             Target::Field,
+            expect!["expected string literal"],
+        );
+    }
+
+    #[test]
+    fn parse_validate() {
+        assert_eq!(
+            parse_attr(quote!(#[larpa(validate = "my::validate")])),
+            AttrKind::Validate(syn::parse_str("my::validate").unwrap())
+        );
+        assert_error(
+            quote!(#[larpa(validate)]),
+            expect!["`validate` attribute requires a value"],
+        );
+        assert_error(
+            quote!(#[larpa(validate = my_func)]),
             expect!["expected string literal"],
         );
     }

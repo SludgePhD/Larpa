@@ -27,14 +27,13 @@ pub mod top_level {
     pub const сrate: () = ();
     // (yes, that's a confusable and not the letter "c")
 
-    /// **`#[larpa(no_generate_help)]`** disables the generation of a `--help` flag and a `help`
-    /// subcommand.
+    /// **`#[larpa(no_generate_help)]`** disables the generation of a `--help` flag.
     ///
     /// By default, Larpa will generate a `--help` flag that will output generated usage
     /// information for the command.
     /// For `enum`s, it will additionally generate a `help` subcommand that behaves like `--help`
     /// and can be used to display the help of nested subcommands (`cmd help subcommand`).
-    /// This attribute can be used to suppress this behavior.
+    /// This attribute can be used to suppress both behaviors.
     ///
     /// The `--help` flag can also be manually defined, which will take precedence over the
     /// generated flag.
@@ -69,6 +68,35 @@ pub mod top_level {
     /// }
     /// ```
     pub const no_generate_tests: () = ();
+
+    /// **`#[larpa(validate = "validator_fn")]`** adds a command validation function.
+    ///
+    /// This is intended for validation tasks that need to look at multiple arguments, for example
+    /// to enforce that two arguments are never used together.
+    /// For simple value parsing, use [`parse_fn`] or implement a fallible conversion like
+    /// [`FromStr`] instead.
+    ///
+    /// The function is called after all arguments have been parsed and has the following
+    /// signature (any error type that implements [`Display`] will work):
+    ///
+    /// ```
+    /// # use larpa::Command;
+    /// # #[derive(Command)]
+    /// # #[larpa(validate = "validate")]
+    /// # struct MyCommand;
+    /// fn validate(cx: &larpa::Context, cmd: MyCommand) -> Result<MyCommand, String> {
+    ///     // ...
+    /// # Ok(cmd)
+    /// }
+    /// ```
+    ///
+    /// If validation fails, the error is reported like any other command-line parsing error,
+    /// including the command's usage string.
+    ///
+    /// [`Display`]: std::fmt::Display
+    /// [`FromStr`]: std::str::FromStr
+    /// [`parse_fn`]: super::field::parse_fn
+    pub const validate: () = ();
 
     /// **`#[larpa(version = "program version")]`** sets the program's version string.
     ///
@@ -380,7 +408,7 @@ pub mod field {
     /// ```
     pub const default: () = ();
 
-    /// **`#[larpa(parse_fn = "path::to::function")]`** overrides value parsing for this argument.
+    /// **`#[larpa(parse_fn = "custom_parser")]`** sets the value parser for an argument.
     ///
     /// By default, argument values are converted using the first applicable conversion mechanism
     /// (`TryFrom<&OsStr>`, `TryFrom<&str>`, or [`FromStr`]). This attribute makes Larpa call the
