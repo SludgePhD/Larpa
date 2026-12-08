@@ -4,6 +4,7 @@ use syn::spanned::Spanned;
 
 use crate::{
     Context, Input, Metadata,
+    generics::mentions_generics,
     input::{
         Arg, ArgSource, DefaultValue, DiscoveryFn, SubcommandField, Variant, VariantKind,
         WrapperType,
@@ -54,6 +55,7 @@ impl<'a> Codegen<'a> {
 
         let private = &self.private;
         let ident = &self.input.ident;
+        let (impl_generics, ty_generics, where_clause) = self.input.generics.split_for_impl();
 
         // Expects a variable `__self` of type `Self`.
         let validate = match &self.input.validate {
@@ -107,7 +109,7 @@ impl<'a> Codegen<'a> {
             };
 
             subcommand_impl = quote! {
-                impl #private::Subcommands for #ident {
+                impl #impl_generics #private::Subcommands for #ident #ty_generics #where_clause {
                     const ENUM_DESC: #private::SubcommandEnumDesc = #enum_desc;
 
                     fn dispatch(
@@ -202,7 +204,7 @@ impl<'a> Codegen<'a> {
                 // `prelude` has to reexport all traits using `Trait as _` to avoid name collisions.
                 use #private::prelude::*;
 
-                impl #private::CommandInternal for #ident {
+                impl #impl_generics #private::CommandInternal for #ident #ty_generics #where_clause {
                     fn parse(__cx: &mut #private::Context, __p: &mut #private::ParseState) -> #private::Result<Self> {
                         #ancillary
 
@@ -210,7 +212,7 @@ impl<'a> Codegen<'a> {
                         #validate
                     }
                 }
-                impl #private::Command for #ident {
+                impl #impl_generics #private::Command for #ident #ty_generics #where_clause {
                     const DESC: #private::CommandDesc = #desc;
                 }
                 #subcommand_impl
@@ -386,6 +388,18 @@ impl<'a> Codegen<'a> {
         }
     }
 
+    /// Tests are free items that cannot mention any generics of the deriving type
+    /// (including `Self`), so we can't test arguments that do that.
+    fn arg_default_testable(&self, arg: &Arg) -> bool {
+        let mut tokens = TokenStream2::new();
+        arg.inner_type.to_tokens(&mut tokens);
+        if let Some(parse_fn) = &arg.parse_fn {
+            // `parse_fn = "parse::<Self>"` also prevents testing.
+            parse_fn.to_tokens(&mut tokens);
+        }
+        !mentions_generics(tokens, &self.input.generics)
+    }
+
     /// Builds the code that constructs the final value from the slots.
     ///
     /// Returns a block body (sequence of statements, tail expression).
@@ -447,11 +461,13 @@ impl<'a> Codegen<'a> {
                                 // Emit a unit test that ensures the specified string parses into
                                 // the target type, using the same value conversion path as
                                 // command-line arguments.
-                                let convert_test =
-                                    self.build_convert(arg, raw.clone(), quote!(__cx));
-                                unit_test.extend(quote! {
-                                    (#convert_test).unwrap();
-                                });
+                                if self.arg_default_testable(arg) {
+                                    let convert_test =
+                                        self.build_convert(arg, raw.clone(), quote!(__cx));
+                                    unit_test.extend(quote! {
+                                        (#convert_test).unwrap();
+                                    });
+                                }
 
                                 // Only convert the default value if the argument was not
                                 // provided on the command line.
@@ -772,5 +788,72 @@ impl<'a> Codegen<'a> {
                 source: #source,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Metadata;
+
+    fn all_args_default_testable(input: TokenStream2) -> bool {
+        let input: syn::DeriveInput = syn::parse2(input).unwrap();
+        let mut cx = Context::default();
+        let input = Input::parse(&mut cx, &input).unwrap();
+        let meta = Metadata::get();
+        let cg = Codegen::new(&cx, &input, &meta);
+        input
+            .variants
+            .iter()
+            .flat_map(|v| &v.args.user_args)
+            .all(|arg| cg.arg_default_testable(arg))
+    }
+
+    #[test]
+    fn default_testable() {
+        assert!(all_args_default_testable(quote! {
+            struct MyCmd<'a, T, const N: usize>;
+        }));
+        assert!(all_args_default_testable(quote! {
+            struct MyCmd<'a, T, const N: usize> {
+                count: u8,
+                list: Vec<&'static str>,
+            }
+        }));
+
+        // Usage of any generic parameter should not be testable.
+        assert!(!all_args_default_testable(quote! {
+            struct MyCmd<'a, T, const N: usize> {
+                value: T,
+            }
+        }));
+        assert!(!all_args_default_testable(quote! {
+            struct MyCmd<'a, T, const N: usize> {
+                list: Vec<&'a str>,
+            }
+        }));
+        assert!(!all_args_default_testable(quote! {
+            struct MyCmd<'a, T, const N: usize> {
+                array: [u8; N],
+            }
+        }));
+        assert!(!all_args_default_testable(quote! {
+            struct MyCmd<'a, T, const N: usize> {
+                this: Box<Self>,
+            }
+        }));
+        assert!(!all_args_default_testable(quote! {
+            struct MyCmd {
+                this: Box<Self>,
+            }
+        }));
+
+        // `parse_fn` can also mention generics to make the default conversion non-testable
+        assert!(!all_args_default_testable(quote! {
+            struct MyCmd {
+                #[larpa(parse_fn = "parse_hex::<Self>")]
+                n: u8,
+            }
+        }));
     }
 }

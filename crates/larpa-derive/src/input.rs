@@ -14,6 +14,9 @@ use crate::{
 pub struct Input {
     pub ident: syn::Ident,
 
+    /// Generic parameters (including bounds and `where` clause) of the input type.
+    pub generics: syn::Generics,
+
     /// Path to the `larpa` runtime crate.
     pub krate: syn::Path,
 
@@ -221,6 +224,7 @@ impl Input {
         let repository = repository.unwrap_or(meta.pkg_repository);
         Ok(Self {
             ident: input.ident.clone(),
+            generics: input.generics.clone(),
             krate,
             emit_tests: test,
             variants,

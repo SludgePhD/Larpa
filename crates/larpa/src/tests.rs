@@ -1,5 +1,6 @@
 mod basic;
 mod defaults;
+mod generics;
 mod parse_fn;
 mod subcommands;
 mod validate;

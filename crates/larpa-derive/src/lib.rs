@@ -1,5 +1,6 @@
 mod attr;
 mod codegen;
+mod generics;
 mod input;
 mod meta;
 mod name;
