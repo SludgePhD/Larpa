@@ -312,6 +312,25 @@ impl ArgumentDesc {
         self.0.custom_default
     }
 
+    /// Returns the allowed values for this argument.
+    ///
+    /// This is the value of [`#[larpa(choices = […])]`][choices] if it is present.
+    /// Otherwise, if this argument uses a built-in type with a list of choices (like [`Color`]),
+    /// it will be the type's list of values.
+    /// In any other case, this will return [`None`].
+    ///
+    /// [choices]: crate::attrs::field::choices
+    /// [`Color`]: crate::types::Color
+    #[inline]
+    pub fn choices(&self) -> Option<&[&str]> {
+        let choices = (self.0.choices?)();
+        if choices.is_empty() {
+            None
+        } else {
+            Some(choices)
+        }
+    }
+
     /// Returns the argument's short form (eg. `-s`), without the leading `-`.
     #[inline]
     pub fn short(&self) -> Option<char> {

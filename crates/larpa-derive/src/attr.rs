@@ -54,6 +54,9 @@ pub(super) enum AttrKind {
     /// `#[larpa(default = "default value as string")]`
     Default(Option<String>),
 
+    /// `#[larpa(choices = ["allowed", "values"])]`
+    Choices(Vec<String>),
+
     /// `#[larpa(parse_fn = "path::to::function")]`
     ParseFn(syn::Path),
 
@@ -241,6 +244,22 @@ impl Context {
                 };
 
                 AttrKind::Default(expr)
+            }
+            "choices" => {
+                input.parse::<Token![=]>().map_err(|_| {
+                    syn::Error::new(key.span(), format!("`{key}` attribute requires a value"))
+                })?;
+                let content;
+                bracketed!(content in input);
+                let choices = content.parse_terminated(|s| s.parse::<syn::LitStr>(), Token![,])?;
+                if choices.is_empty() {
+                    return Err(syn::Error::new(
+                        key.span(),
+                        "`choices` list must not be empty",
+                    ));
+                }
+
+                AttrKind::Choices(choices.into_iter().map(|s| s.value()).collect())
             }
             "parse_fn" => {
                 input.parse::<Token![=]>().map_err(|_| {
@@ -638,6 +657,29 @@ mod tests {
         assert_eq!(
             parse_attr(quote!(#[larpa(no_generate_tests)])),
             AttrKind::NoGenerateTests
+        );
+    }
+
+    #[test]
+    fn parse_choices() {
+        assert_eq!(
+            parse_attr_on(quote!(#[larpa(choices = ["fast", "slow"])]), Target::Field),
+            AttrKind::Choices(vec!["fast".into(), "slow".into()])
+        );
+        assert_error_on(
+            quote!(#[larpa(choices = [])]),
+            Target::Field,
+            expect!["`choices` list must not be empty"],
+        );
+        assert_error_on(
+            quote!(#[larpa(choices)]),
+            Target::Field,
+            expect!["`choices` attribute requires a value"],
+        );
+        assert_error_on(
+            quote!(#[larpa(choices = "fast")]),
+            Target::Field,
+            expect!["expected square brackets"],
         );
     }
 

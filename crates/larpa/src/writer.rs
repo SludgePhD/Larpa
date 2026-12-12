@@ -142,6 +142,19 @@ impl Writer {
             }
         }
     }
+
+    pub(crate) fn write_choices(&mut self, choices: &[&str]) {
+        self.write_styled(FAINT, |w| {
+            w.write_str("[choices: ");
+            for (i, choice) in choices.iter().enumerate() {
+                if i > 0 {
+                    w.write_str(", ");
+                }
+                w.write_str(choice);
+            }
+            w.write_str("]");
+        });
+    }
 }
 
 /// Copies `frag` to `out`, replacing [`NBSP`] with a regular space and removing [`ZWSP`].

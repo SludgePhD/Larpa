@@ -408,6 +408,35 @@ pub mod field {
     /// ```
     pub const default: () = ();
 
+    /// **`#[larpa(choices = […)]`** restricts an argument's value to a list of strings.
+    ///
+    /// The provided value must match one of the choices exactly, or an error is reported.
+    ///
+    /// Like [`default`], a `#[test]` function will be emitted that ensures every choice can be
+    /// converted into the field type, unless [`#[larpa(no_generate_tests)`][no_generate_tests] is
+    /// used.
+    ///
+    /// [no_generate_tests]: super::top_level::no_generate_tests
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use larpa::Command;
+    ///
+    /// #[derive(Debug, PartialEq, Command)]
+    /// struct MyCmd {
+    ///     #[larpa(name = "--level", choices = ["low", "medium", "high"])]
+    ///     level: String,
+    /// }
+    ///
+    /// assert_eq!(
+    ///     MyCmd::from_iter(["my-cmd", "--level", "medium"]),
+    ///     MyCmd { level: "medium".into() },
+    /// );
+    /// assert!(MyCmd::try_from_iter(["my-cmd", "--level", "extreme"]).is_err());
+    /// ```
+    pub const choices: () = ();
+
     /// **`#[larpa(parse_fn = "custom_parser")]`** sets the value parser for an argument.
     ///
     /// By default, argument values are converted using the first applicable conversion mechanism

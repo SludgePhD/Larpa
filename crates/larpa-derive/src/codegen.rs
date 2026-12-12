@@ -294,13 +294,13 @@ impl<'a> Codegen<'a> {
                 let insert = if arg.wrapper_type == Some(WrapperType::Vec) {
                     quote! {
                         let __value = #convert
-                            .map_err(|e| __cx.err_value(e, __arg))?;
+                            .map_err(|e| __cx.err_value(__raw, e, __arg))?;
                         #name.push(__value);
                     }
                 } else {
                     quote! {
                         let __value = #convert
-                            .map_err(|e| __cx.err_value(e, __arg))?;
+                            .map_err(|e| __cx.err_value(__raw, e, __arg))?;
                         if #name.is_some() {
                             return #private::Err(__cx.err_duplicate(__arg));
                         }
@@ -431,6 +431,20 @@ impl<'a> Codegen<'a> {
                 } else if arg.is_flag() {
                     quote!(#name)
                 } else {
+                    // Validate that every declared choice can actually be parsed into the target
+                    // type, mirroring the generated test for custom default values.
+                    if let Some(choices) = &arg.choices
+                        && self.arg_default_testable(arg)
+                    {
+                        for choice in choices {
+                            let raw = quote!(#private::OsStr::new(#choice));
+                            let convert_test = self.build_convert(arg, raw, quote!(__cx));
+                            unit_test.extend(quote! {
+                                (#convert_test).unwrap();
+                            });
+                        }
+                    }
+
                     let slot = quote!(#name);
 
                     if arg.required {
@@ -471,12 +485,13 @@ impl<'a> Codegen<'a> {
 
                                 // Only convert the default value if the argument was not
                                 // provided on the command line.
-                                let convert = self.build_convert(arg, raw, quote!(&mut *__cx));
+                                let convert =
+                                    self.build_convert(arg, raw.clone(), quote!(&mut *__cx));
                                 quote! {
                                     match #slot {
                                         #private::Some(__value) => __value,
                                         #private::None => (#convert)
-                                            .map_err(|e| __cx.err_value(e, #idx))?,
+                                            .map_err(|e| __cx.err_value(#raw, e, #idx))?,
                                     }
                                 }
                             }
@@ -744,6 +759,7 @@ impl<'a> Codegen<'a> {
     }
 
     fn build_arg_desc(&self, arg: &Arg) -> TokenStream2 {
+        let private = &self.private;
         let description = match arg.description.as_deref() {
             Some(desc) => &self.some(desc),
             None => self.none(),
@@ -766,10 +782,26 @@ impl<'a> Codegen<'a> {
         } else {
             self.none()
         };
+
+        let choices = arg
+            .choices
+            .as_ref()
+            .map(|choices| {
+                // If `#[larpa(choices = […])]` is used, prefer that.
+                self.some(quote!(|| &[ #(#choices),* ]))
+            })
+            .unwrap_or_else(|| {
+                if arg.is_flag() {
+                    self.none().clone()
+                } else {
+                    // Otherwise, use the choices from the type's `ArgValue` impl, if any.
+                    let inner_ty = &arg.inner_type;
+                    self.some(quote!(|| (&&&&#private::Converter::<#inner_ty>::new()).choices()))
+                }
+            });
         let optional = arg.is_optional();
         let repeating = arg.repeating;
 
-        let private = &self.private;
         let source = match arg.source {
             ArgSource::User => quote!( #private::ArgSource::User ),
             ArgSource::AutoHelp => quote!( #private::ArgSource::AutoHelp ),
@@ -783,6 +815,7 @@ impl<'a> Codegen<'a> {
                     value_name: #value_name,
                 }),
                 custom_default: #custom_default,
+                choices: #choices,
                 optional: #optional,
                 repeating: #repeating,
                 source: #source,

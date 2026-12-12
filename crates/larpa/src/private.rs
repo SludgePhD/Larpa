@@ -36,7 +36,8 @@ pub use std::vec::Vec;
 pub mod prelude {
     pub use super::ContextExt as _;
     pub use crate::value::{
-        ViaArgValue as _, ViaFromStr as _, ViaTryFromOsStr as _, ViaTryFromStr as _,
+        ViaArgValue as _, ViaArgValueChoices as _, ViaFromStr as _, ViaTryFromOsStr as _,
+        ViaTryFromStr as _,
     };
 }
 
@@ -70,7 +71,7 @@ pub trait ContextExt {
     fn err_missing_arg(&self, index: usize) -> Error;
     fn err_unknown_subcommand(&self, cmd: &OsStr) -> Error;
     fn err_duplicate(&self, argidx: usize) -> Error;
-    fn err_value(&self, e: ValueError, argidx: usize) -> Error;
+    fn err_value(&self, value: &OsStr, e: ValueError, argidx: usize) -> Error;
     fn err_validation(&self, error: String) -> Error;
 }
 
@@ -122,10 +123,11 @@ impl ContextExt for Context {
         self.err(ErrorKind::DuplicateArg(argidx))
     }
 
-    fn err_value(&self, e: ValueError, argidx: usize) -> Error {
+    fn err_value(&self, value: &OsStr, e: ValueError, argidx: usize) -> Error {
         self.err(ErrorKind::ValueParseError {
             arg: argidx,
-            error: e,
+            value: value.into(),
+            error: Some(e),
         })
     }
 
@@ -200,6 +202,7 @@ pub struct ArgumentDescImpl {
     pub description: Option<&'static str>,
     pub name: ArgumentName,
     pub custom_default: Option<&'static str>,
+    pub choices: Option<fn() -> &'static [&'static str]>,
     pub optional: bool,
     pub repeating: bool,
     pub source: ArgSource,

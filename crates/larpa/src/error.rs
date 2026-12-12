@@ -1,5 +1,5 @@
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fmt,
     io::{self, IsTerminal},
     process,
@@ -11,7 +11,7 @@ use crate::{
     desc::ArgumentDesc,
     print::{Destination, Printee, Printer, colors_supported},
     types::Color,
-    writer::{ITALIC, RED, RESET, Writer, YELLOW},
+    writer::{BOLD, ITALIC, RED, RESET, Writer, YELLOW},
 };
 
 /// Indicates that a [`Command`] could not be parsed.
@@ -114,11 +114,25 @@ impl Error {
             ErrorKind::Utf8Error(_) => {
                 w.write_str("arguments contain invalid UTF-8");
             }
-            ErrorKind::ValueParseError { error, arg } => {
-                w.write_str("invalid value for argument ");
+            ErrorKind::ValueParseError { arg, value, error } => {
+                const MAX_VALUE_LEN: usize = 30;
+
+                w.write_str("invalid value ");
+                if value.len() < MAX_VALUE_LEN {
+                    w.write_str("'");
+                    w.write_styled(ITALIC | BOLD, |w| w.write_bytes(value.as_encoded_bytes()));
+                    w.write_str("' ");
+                }
+                w.write_str("for argument ");
                 self.argname(*arg, w);
-                w.write_str(": ");
-                w.write_str(error);
+                if let Some(error) = error {
+                    w.write_str(": ");
+                    w.write_str(error);
+                }
+                if let Some(choices) = self.arg(*arg).choices() {
+                    w.write_str(" ");
+                    w.write_choices(choices);
+                }
             }
             ErrorKind::ValidationError(error) => {
                 w.write_str(error);
@@ -173,21 +187,17 @@ pub enum ErrorKind {
     HelpRequested,
     VersionRequested,
 
+    /// Invalid UTF-8 in an argument name.
     Utf8Error(Utf8Error),
     /// Failed to parse an argument value.
-    ///
-    /// The boxed error can be [`Utf8Error`], when the type expects a valid UTF-8 input, or any
-    /// type-specific parsing error, such as [`ParseIntError`][std::num::ParseIntError].
-    ///
-    /// The [`ErrorKind::Utf8Error`] variant indicates that invalid UTF-8 was provided as part of
-    /// the *name* of an argument instead its value.
     ValueParseError {
         arg: usize,
-        error: String,
+        value: Box<OsStr>, // The invalid argument value.
+        error: Option<String>,
     },
     /// The command failed user-defined validation.
     ValidationError(String),
-    /// Argument doesn't take a value, but `--arg=...` was passed.
+    /// Argument doesn't take a value, but `--arg=…` was passed.
     UnexpectedArgValue(usize),
     UnexpectedArg(String),
     /// A non-repeating argument was provided multiple times. The [`usize`] is the argument index in

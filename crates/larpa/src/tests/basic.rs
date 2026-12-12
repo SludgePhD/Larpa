@@ -351,6 +351,16 @@ fn invalid_value() {
     check_err::<Pos>(
         ["my-cmd", "a"],
         expect![[r#"
+            <red>error</red>: invalid value '<i><b>a</b></i>' for argument `<yellow><i>INT</i></yellow>`: invalid digit found in string
+
+            <b>usage</b>: <b>my-cmd</b> [--help] <u><b><INT></b></u>
+        "#]],
+    );
+
+    // Overly long values should not be copied into the error
+    check_err::<Pos>(
+        ["my-cmd", &"a".repeat(1000)],
+        expect![[r#"
             <red>error</red>: invalid value for argument `<yellow><i>INT</i></yellow>`: invalid digit found in string
 
             <b>usage</b>: <b>my-cmd</b> [--help] <u><b><INT></b></u>
@@ -367,7 +377,7 @@ fn invalid_value() {
     check_err::<Named>(
         ["named", "-iX"],
         expect![[r#"
-            <red>error</red>: invalid value for argument `<yellow><i>-i/--int</i></yellow>`: invalid digit found in string
+            <red>error</red>: invalid value '<i><b>X</b></i>' for argument `<yellow><i>-i/--int</i></yellow>`: invalid digit found in string
 
             <b>usage</b>: <b>named</b> [--help] <b><u>-i/--int <INT></b></u>
         "#]],

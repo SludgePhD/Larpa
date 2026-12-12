@@ -53,9 +53,10 @@ impl Printee for Help<'_> {
         w.write_str("\n");
         w.set_indentation(0);
 
-        // If any positionals have documentation, print all of them.
+        // If any positionals have documentation or choices, print all of them.
         // Otherwise this wouldn't add any information that isn't already in the usage string.
-        if positionals(self.desc).any(|arg| arg.description().is_some()) {
+        if positionals(self.desc).any(|arg| arg.description().is_some() || arg.choices().is_some())
+        {
             w.write_str("\n");
             w.bold_str("ARGUMENTS");
             w.write_str(":\n");
@@ -222,25 +223,23 @@ fn positionals(desc: &CommandDesc) -> impl Iterator<Item = &ArgumentDesc> {
 
 /// Returns whether the argument would produce any help text.
 fn has_arg_desc(arg: &ArgumentDesc) -> bool {
-    arg.custom_default().is_some() || arg.description().is_some_and(|desc| !desc.is_empty())
+    arg.custom_default().is_some()
+        || arg.choices().is_some()
+        || arg.description().is_some_and(|desc| !desc.is_empty())
 }
 
-/// Writes the argument's description, including its `[default: ...]` suffix if present.
+/// Writes the argument's description, including its `[default: …]` and `[choices: …]` suffixes
+/// if present.
 fn write_arg_desc(w: &mut Writer, arg: &ArgumentDesc) {
     let desc = arg.description().unwrap_or("");
     let mut lines = desc.split_inclusive('\n');
     let Some(first) = lines.next() else {
-        if let Some(dfl) = arg.custom_default() {
-            write_default(w, dfl);
-        }
+        write_arg_meta(w, arg, false);
         return;
     };
 
     w.write_str(first.strip_suffix('\n').unwrap_or(first));
-    if let Some(dfl) = arg.custom_default() {
-        w.write_str(" ");
-        write_default(w, dfl);
-    }
+    write_arg_meta(w, arg, !first.is_empty());
     if first.ends_with('\n') {
         w.write_str("\n");
     }
@@ -251,6 +250,23 @@ fn write_arg_desc(w: &mut Writer, arg: &ArgumentDesc) {
             w.write_spaces(indent);
         }
         w.write_str(line);
+    }
+}
+
+fn write_arg_meta(w: &mut Writer, arg: &ArgumentDesc, mut needs_space: bool) {
+    if let Some(choices) = arg.choices() {
+        if needs_space {
+            w.write_str(" ");
+        }
+        w.write_choices(choices);
+        needs_space = true;
+    }
+
+    if let Some(dfl) = arg.custom_default() {
+        if needs_space {
+            w.write_str(" ");
+        }
+        write_default(w, dfl);
     }
 }
 

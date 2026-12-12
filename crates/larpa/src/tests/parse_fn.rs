@@ -75,14 +75,11 @@ fn custom_parser() {
             rest: vec![0x1f, 0xff],
         }
     );
-}
 
-#[test]
-fn custom_parser_error() {
     check_err::<MyCmd>(
         ["my-cmd", "--upper", "abc"],
         expect![[r#"
-            <red>error</red>: invalid value for argument `<yellow><i>--upper</i></yellow>`: value must be uppercase
+            <red>error</red>: invalid value '<i><b>abc</b></i>' for argument `<yellow><i>--upper</i></yellow>`: value must be uppercase
 
             <b>usage</b>: <b>my-cmd</b> [--help] [-n/--number <NUMBER>] [<u>--upper=<UPPER></u>] [--defaulted=<DEFAULTED>] [REST]...
         "#]],
@@ -90,7 +87,7 @@ fn custom_parser_error() {
     check_err::<MyCmd>(
         ["my-cmd", "zz"],
         expect![[r#"
-            <red>error</red>: invalid value for argument `<yellow><i>REST</i></yellow>`: invalid digit found in string
+            <red>error</red>: invalid value '<i><b>zz</b></i>' for argument `<yellow><i>REST</i></yellow>`: invalid digit found in string
 
             <b>usage</b>: <b>my-cmd</b> [--help] [-n/--number <NUMBER>] [--upper=<UPPER>] [--defaulted=<DEFAULTED>] <u>[REST]...</u>
         "#]],

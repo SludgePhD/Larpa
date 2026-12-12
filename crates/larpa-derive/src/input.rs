@@ -425,6 +425,7 @@ pub struct Arg {
     pub inner_type: syn::Type,
     pub wrapper_type: Option<WrapperType>,
     pub default: Option<DefaultValue>,
+    pub choices: Option<Vec<String>>,
     pub parse_fn: Option<syn::Path>,
     pub inverse_of: Option<syn::Ident>,
     pub kind: ArgKind,
@@ -447,6 +448,7 @@ impl Arg {
             inner_type: ty,
             wrapper_type: None,
             default: None,
+            choices: None,
             parse_fn: None,
             inverse_of: None,
             kind: ArgKind::Named {
@@ -699,6 +701,7 @@ impl Field {
         let mut subcommand = None;
         let mut names = None;
         let mut default = None;
+        let mut choices = None;
         let mut parse_fn = None;
         let mut parse_fn_span = None;
         let mut flag = None;
@@ -717,6 +720,9 @@ impl Field {
                         Some(str) => DefaultValue::String(str),
                         None => DefaultValue::Default,
                     });
+                }
+                AttrKind::Choices(c) => {
+                    choices = Some((c, attr.name.span()));
                 }
                 AttrKind::ParseFn(path) => {
                     parse_fn = Some(path);
@@ -782,6 +788,12 @@ impl Field {
                 parse_fn_span,
                 "`parse_fn` cannot be used on flags",
             ));
+        }
+
+        if let Some((_, span)) = choices
+            && flag.is_some()
+        {
+            return Err(syn::Error::new(span, "`choices` cannot be used on flags"));
         }
 
         if let (Some(flag_span), None) = (flag, &names) {
@@ -865,6 +877,7 @@ impl Field {
             required: required.is_some()
                 || (flag.is_none() && default.is_none() && wrapper.is_none()),
             default,
+            choices: choices.map(|(c, _)| c),
             parse_fn,
             inverse_of,
             kind: arg_kind,
@@ -1193,6 +1206,26 @@ mod tests {
             Some(syn::parse_str("my::parse").unwrap())
         );
         assert!(args.user_args[0].default.is_none());
+    }
+
+    #[test]
+    fn choices() {
+        let args = assert_ok(quote! {
+            #[larpa(name = "-f", choices = ["fast", "slow"])]
+            value: u8,
+        });
+        assert_eq!(
+            args.user_args[0].choices,
+            Some(vec!["fast".into(), "slow".into()])
+        );
+
+        assert_error(
+            quote! {
+                #[larpa(name = "-f", flag, choices = ["fast"])]
+                flag: u8,
+            },
+            expect!["`choices` cannot be used on flags"],
+        );
     }
 
     #[test]

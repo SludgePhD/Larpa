@@ -33,7 +33,7 @@ fn custom_default() {
 #[derive(Debug, PartialEq, Command)]
 #[larpa(crate = "crate", no_generate_tests)]
 struct InvalidDefault {
-    #[larpa(name = "-i", default = "does not look like an integer")]
+    #[larpa(name = "-i", default = "invalid")]
     int: u8,
 }
 
@@ -43,7 +43,7 @@ fn invalid_custom_default() {
     check_err::<InvalidDefault>(
         ["my-cmd"],
         expect![[r#"
-            <red>error</red>: invalid value for argument `<yellow><i>-i</i></yellow>`: invalid digit found in string
+            <red>error</red>: invalid value '<i><b>invalid</b></i>' for argument `<yellow><i>-i</i></yellow>`: invalid digit found in string
 
             <b>usage</b>: <b>my-cmd</b> [--help] [<u>-i <INT></u>]
         "#]],

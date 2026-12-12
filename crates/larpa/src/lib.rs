@@ -210,7 +210,13 @@
 //! After parsing, the resulting command can be checked by a user-defined function with
 //! [`#[larpa(validate = "…")]`][validate].
 //!
+//! Argument values can be restricted to a fixed list of choices with
+//! [`#[larpa(choices = [...])]`][choices]. The accepted choices are also displayed in the generated
+//! `--help` output.
+//! Some built-in types like [`Color`] also display a default set of allowed choices.
+//!
 //! [validate]: crate::attrs::top_level::validate
+//! [choices]: crate::attrs::field::choices
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // FIXME: these lints cannot be scoped to a single item due to a compiler bug

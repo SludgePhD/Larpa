@@ -62,6 +62,12 @@ pub trait ViaFromStr<T> {
     fn convert(self, s: &OsStr, cx: &mut Context) -> Result<T, ValueError>;
 }
 
+/// A helper for retrieving a type's `ArgValue::CHOICES`, or an empty slice if it does not
+/// implement `ArgValue`.
+pub trait ViaArgValueChoices {
+    fn choices(self) -> &'static [&'static str];
+}
+
 // ArgValue
 impl<T> ViaArgValue<T> for &&&&Converter<T>
 where
@@ -70,6 +76,20 @@ where
     fn convert(self, s: &OsStr, cx: &mut Context) -> Result<T, ValueError> {
         hit!(via_arg_value);
         T::parse(s, cx).map_err(|e| e.to_string())
+    }
+}
+
+impl<T: ArgValue> ViaArgValueChoices for &&&&Converter<T> {
+    #[inline]
+    fn choices(self) -> &'static [&'static str] {
+        T::CHOICES
+    }
+}
+
+impl<T> ViaArgValueChoices for &Converter<T> {
+    #[inline]
+    fn choices(self) -> &'static [&'static str] {
+        &[]
     }
 }
 
@@ -147,6 +167,8 @@ mod tests {
 
     use cov_mark::check;
 
+    use crate::types::Color;
+
     use super::*;
 
     macro_rules! convert {
@@ -154,6 +176,9 @@ mod tests {
             let mut cx = Context::dummy();
             (&&&&Converter::<$ty>::new()).convert(OsStr::new($s), &mut cx)
         }};
+    }
+    macro_rules! choices {
+        ($ty:ty) => {{ (&&&&Converter::<$ty>::new()).choices() }};
     }
 
     #[derive(Debug, PartialEq, Eq)]
@@ -196,5 +221,12 @@ mod tests {
             check!(via_from_str);
             assert_eq!(convert!("123" => u8).unwrap(), 123);
         }
+    }
+
+    #[test]
+    fn fetch_choices() {
+        assert_eq!(choices!(&str), &[] as &[&str]);
+        assert_eq!(choices!(String), &[] as &[&str]);
+        assert_eq!(choices!(Color), &["never", "auto", "always"]);
     }
 }

@@ -178,5 +178,19 @@ fn handle_arg(
         ArgSource::User => {}
     }
 
+    if let Some(raw) = raw
+        && let Some(choices) = desc.choices()
+        && !choices
+            .iter()
+            .any(|choice| choice.as_bytes() == raw.as_encoded_bytes())
+    {
+        let value: Box<OsStr> = raw.into();
+        return Err(cx.err(ErrorKind::ValueParseError {
+            arg: idx,
+            value,
+            error: None,
+        }));
+    }
+
     set(cx, raw.unwrap_or_default(), idx)
 }
