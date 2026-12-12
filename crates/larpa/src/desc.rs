@@ -8,6 +8,7 @@ use std::{
     ffi::{OsStr, OsString},
     fmt,
     path::{Path, PathBuf},
+    slice::Iter,
 };
 
 use crate::{
@@ -25,7 +26,7 @@ use crate::{
 pub struct CommandDesc(pub(crate) CommandDescImpl);
 
 impl CommandDesc {
-    fn inner(&self) -> &'static CommandDescInner {
+    pub(crate) fn inner(&self) -> &'static CommandDescInner {
         self.0.0
     }
 
@@ -93,9 +94,12 @@ impl CommandDesc {
         self.inner().info.and_then(|info| info.repository)
     }
 
+    /// Returns an iterator over the command's arguments (both named and positional).
+    ///
+    /// This includes the automatically generated `--help` argument, if any.
     #[inline]
-    pub fn args(&self) -> &[ArgumentDesc] {
-        self.inner().args
+    pub fn args(&self) -> Arguments<'_> {
+        Arguments::new(self.inner().args)
     }
 
     #[inline]
@@ -140,13 +144,14 @@ impl CommandDesc {
         }
     }
 
-    /// Returns the list of built-in subcommands, if this command has any.
+    /// Returns an iterator over the built-in subcommands, if this command has any.
     #[inline]
-    pub fn subcommands(&self) -> &[SubcommandDesc] {
-        match self.inner().subcommands.as_ref() {
+    pub fn subcommands(&self) -> Subcommands<'_> {
+        let subcommands: &[SubcommandDesc] = match self.inner().subcommands.as_ref() {
             Some(desc) => desc.subcommands,
             None => &[],
-        }
+        };
+        Subcommands::new(subcommands)
     }
 
     pub fn usage(&self) -> Usage<'_> {
@@ -158,10 +163,104 @@ impl CommandDesc {
     }
 }
 
+/// An iterator over a command's arguments.
+///
+/// Returned by [`CommandDesc::args`] and [`SubcommandDesc::args`].
+#[derive(Debug, Clone)]
+pub struct Arguments<'a> {
+    iter: Iter<'a, ArgumentDesc>,
+}
+
+impl<'a> Arguments<'a> {
+    fn new(args: &'a [ArgumentDesc]) -> Self {
+        Self { iter: args.iter() }
+    }
+}
+
+impl Iterator for Arguments<'_> {
+    type Item = ArgumentDesc;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        self.iter.next().cloned()
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.iter.size_hint()
+    }
+}
+
+impl ExactSizeIterator for Arguments<'_> {}
+
+/// An iterator over a command's built-in subcommands.
+///
+/// Returned by [`CommandDesc::subcommands`] and [`SubcommandDesc::subcommands`].
+#[derive(Debug, Clone)]
+pub struct Subcommands<'a> {
+    iter: Iter<'a, SubcommandDesc>,
+}
+
+impl<'a> Subcommands<'a> {
+    fn new(subcommands: &'a [SubcommandDesc]) -> Self {
+        Self {
+            iter: subcommands.iter(),
+        }
+    }
+}
+
+impl Iterator for Subcommands<'_> {
+    type Item = SubcommandDesc;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        self.iter.next().cloned()
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.iter.size_hint()
+    }
+}
+
+impl ExactSizeIterator for Subcommands<'_> {}
+
+/// An iterator over an argument's allowed values.
+///
+/// Returned by [`ArgumentDesc::choices`].
+#[derive(Debug, Clone)]
+pub struct Choices<'a> {
+    iter: Iter<'a, &'a str>,
+}
+
+impl<'a> Choices<'a> {
+    fn new(choices: &'a [&'a str]) -> Self {
+        Self {
+            iter: choices.iter(),
+        }
+    }
+}
+
+impl<'a> Iterator for Choices<'a> {
+    type Item = &'a str;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        self.iter.next().copied()
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.iter.size_hint()
+    }
+}
+
+impl ExactSizeIterator for Choices<'_> {}
+
 /// Description of a built-in subcommand.
 ///
 /// Returned by [`CommandDesc::subcommands`].
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct SubcommandDesc(pub(crate) CommandDesc);
 
 impl SubcommandDesc {
@@ -175,13 +274,15 @@ impl SubcommandDesc {
         self.0.description()
     }
 
+    /// Returns an iterator over the subcommand's arguments.
     #[inline]
-    pub fn args(&self) -> &[ArgumentDesc] {
+    pub fn args(&self) -> Arguments<'_> {
         self.0.args()
     }
 
+    /// Returns an iterator over the subcommand's built-in subcommands.
     #[inline]
-    pub fn subcommands(&self) -> &[SubcommandDesc] {
+    pub fn subcommands(&self) -> Subcommands<'_> {
         self.0.subcommands()
     }
 }
@@ -244,7 +345,7 @@ impl DiscoveredSubcommand {
 /// Description of a command-line argument.
 ///
 /// Returned by [`CommandDesc::args`] and [`SubcommandDesc::args`].
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ArgumentDesc(pub(crate) ArgumentDescImpl);
 
 impl ArgumentDesc {
@@ -312,7 +413,7 @@ impl ArgumentDesc {
         self.0.custom_default
     }
 
-    /// Returns the allowed values for this argument.
+    /// Returns an iterator over the allowed values for this argument.
     ///
     /// This is the value of [`#[larpa(choices = […])]`][choices] if it is present.
     /// Otherwise, if this argument uses a built-in type with a list of choices (like [`Color`]),
@@ -322,12 +423,12 @@ impl ArgumentDesc {
     /// [choices]: crate::attrs::field::choices
     /// [`Color`]: crate::types::Color
     #[inline]
-    pub fn choices(&self) -> Option<&[&str]> {
+    pub fn choices(&self) -> Option<Choices<'_>> {
         let choices = (self.0.choices?)();
         if choices.is_empty() {
             None
         } else {
-            Some(choices)
+            Some(Choices::new(choices))
         }
     }
 
@@ -349,7 +450,7 @@ impl ArgumentDesc {
 }
 
 /// A [`Display`][fmt::Display]able name of a command-line argument.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ArgumentName(pub(crate) ArgumentNameImpl);
 
 impl ArgumentName {

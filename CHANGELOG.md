@@ -11,6 +11,7 @@
 
 ### Breaking Changes
 
+- The argument and subcommand accessors of `CommandDesc` and `SubcommandDesc` now return iterators instead of slices.
 - Argument value types now have to implement `fmt::Display` instead of `Into<Box<dyn Error>>`.
 
 ### Performance

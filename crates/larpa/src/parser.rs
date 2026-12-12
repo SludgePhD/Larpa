@@ -46,7 +46,7 @@ pub fn parse_command_args(
     parse_subcommand: Option<&mut ParseSubcommand<'_>>,
 ) -> Result<()> {
     let desc = cx.command_desc().clone();
-    let args = desc.args();
+    let args = desc.inner().args;
     // Clone the `Arc` so that we can borrow from the raw arguments.
     let chunks = cx.chunks().clone();
 
@@ -145,9 +145,8 @@ pub fn help_subcommand(cx: &mut Context, p: &mut ParseState) -> Error {
 #[inline(never)]
 fn find_subcommand_desc(desc: &CommandDesc, cmd: &OsStr) -> Option<CommandDesc> {
     desc.subcommands()
-        .iter()
         .find(|sub| sub.canonical_name().as_bytes() == cmd.as_encoded_bytes())
-        .map(|sub| sub.0.clone())
+        .map(|sub| sub.0)
 }
 
 /// Looks up the argument with the given short or long name.
@@ -179,10 +178,8 @@ fn handle_arg(
     }
 
     if let Some(raw) = raw
-        && let Some(choices) = desc.choices()
-        && !choices
-            .iter()
-            .any(|choice| choice.as_bytes() == raw.as_encoded_bytes())
+        && let Some(mut choices) = desc.choices()
+        && !choices.any(|choice| choice.as_bytes() == raw.as_encoded_bytes())
     {
         let value: Box<OsStr> = raw.into();
         return Err(cx.err(ErrorKind::ValueParseError {

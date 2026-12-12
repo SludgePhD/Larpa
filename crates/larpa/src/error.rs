@@ -95,7 +95,7 @@ impl Error {
     }
 
     fn arg(&self, index: usize) -> &ArgumentDesc {
-        &self.context.desc.args()[index]
+        &self.context.desc.inner().args[index]
     }
 
     fn argname(&self, index: usize, w: &mut Writer) {

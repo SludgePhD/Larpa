@@ -143,10 +143,10 @@ impl Writer {
         }
     }
 
-    pub(crate) fn write_choices(&mut self, choices: &[&str]) {
+    pub(crate) fn write_choices<'a>(&mut self, choices: impl Iterator<Item = &'a str>) {
         self.write_styled(FAINT, |w| {
             w.write_str("[choices: ");
-            for (i, choice) in choices.iter().enumerate() {
+            for (i, choice) in choices.enumerate() {
                 if i > 0 {
                     w.write_str(", ");
                 }

@@ -59,11 +59,7 @@ fn discover_subcommands_with_path(desc: &CommandDesc, path: &Path) -> Vec<Discov
 
             // Don't add external subcommands that shadow built-in subcommands, since the built-in
             // ones take precedence.
-            if desc
-                .subcommands()
-                .iter()
-                .any(|sc| sc.canonical_name() == subcmd)
-            {
+            if desc.subcommands().any(|sc| sc.canonical_name() == subcmd) {
                 continue;
             }
 

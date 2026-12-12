@@ -73,9 +73,9 @@ impl Printee for Help<'_> {
 
                 w.write_str("  ");
                 w.bold_str(value);
-                if has_arg_desc(arg) {
+                if has_arg_desc(&arg) {
                     w.write_spaces(indent - value.len() - 2);
-                    write_arg_desc(w, arg);
+                    write_arg_desc(w, &arg);
                 }
                 w.write_str("\n");
             }
@@ -135,9 +135,9 @@ impl Printee for Help<'_> {
                     w.write_str(val);
                     len += 1 + text::width(val.as_bytes());
                 }
-                if has_arg_desc(arg) {
+                if has_arg_desc(&arg) {
                     w.write_spaces(indent - len);
-                    write_arg_desc(w, arg);
+                    write_arg_desc(w, &arg);
                 }
                 w.write_str("\n");
             }
@@ -146,7 +146,7 @@ impl Printee for Help<'_> {
         }
 
         let discovered = self.desc.discover_subcommands();
-        if !self.desc.subcommands().is_empty() || !discovered.is_empty() {
+        if self.desc.subcommands().len() != 0 || !discovered.is_empty() {
             w.write_str("\n");
             w.bold_str("SUBCOMMANDS");
             w.write_str(":\n");
@@ -154,7 +154,6 @@ impl Printee for Help<'_> {
             let name_width = self
                 .desc
                 .subcommands()
-                .iter()
                 .map(|cmd| text::width(cmd.canonical_name().as_bytes()))
                 .chain(
                     discovered
@@ -213,12 +212,12 @@ impl Printee for Help<'_> {
     }
 }
 
-fn named(desc: &CommandDesc) -> impl Iterator<Item = &ArgumentDesc> {
-    desc.args().iter().filter(|arg| !arg.is_positional())
+fn named(desc: &CommandDesc) -> impl Iterator<Item = ArgumentDesc> {
+    desc.args().filter(|arg| !arg.is_positional())
 }
 
-fn positionals(desc: &CommandDesc) -> impl Iterator<Item = &ArgumentDesc> {
-    desc.args().iter().filter(|arg| arg.is_positional())
+fn positionals(desc: &CommandDesc) -> impl Iterator<Item = ArgumentDesc> {
+    desc.args().filter(|arg| arg.is_positional())
 }
 
 /// Returns whether the argument would produce any help text.

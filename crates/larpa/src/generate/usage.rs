@@ -59,10 +59,9 @@ impl<'a> Usage<'a> {
         }
     }
 
-    fn args(&self) -> impl Iterator<Item = (bool, &ArgumentDesc)> + Clone {
+    fn args(&self) -> impl Iterator<Item = (bool, ArgumentDesc)> + Clone {
         self.desc
             .args()
-            .iter()
             .enumerate()
             .map(|(i, desc)| (Some(i) == self.highlight_arg, desc))
     }
@@ -203,12 +202,12 @@ impl Printee for Usage<'_> {
             .filter(|(_, arg)| !arg.is_positional() && arg.takes_value());
         for (hl, arg) in named_args.clone() {
             if arg.is_optional() {
-                named_arg(hl, arg);
+                named_arg(hl, &arg);
             }
         }
         for (hl, arg) in named_args.clone() {
             if !arg.is_optional() {
-                named_arg(hl, arg);
+                named_arg(hl, &arg);
             }
         }
 
@@ -244,7 +243,7 @@ impl Printee for Usage<'_> {
         }
 
         // Subcommands at the very end.
-        if !self.desc.subcommands().is_empty() || self.desc.has_subcommand_fallback() {
+        if self.desc.subcommands().len() != 0 || self.desc.has_subcommand_fallback() {
             w.write_str(" ");
             let opt = self.desc.is_subcommand_optional();
             let mut style = Style::NONE;

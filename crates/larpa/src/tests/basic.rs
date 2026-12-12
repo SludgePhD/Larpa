@@ -16,7 +16,7 @@ fn empty() {
     // argument, but none are expected.
     assert_eq!(MyCmd::from_iter(["my-cmd"]), MyCmd {});
     assert_eq!(MyCmd::DESC.args().len(), 1);
-    assert_eq!(MyCmd::DESC.args()[0].long(), Some("help"));
+    assert_eq!(MyCmd::DESC.args().next().unwrap().long(), Some("help"));
     check_err::<MyCmd>(
         ["my-cmd", ""],
         expect![[r#"

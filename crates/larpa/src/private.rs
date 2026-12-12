@@ -197,7 +197,7 @@ pub struct SubcommandEnumDesc {
     pub subcommands: &'static [SubcommandDesc],
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ArgumentDescImpl {
     pub description: Option<&'static str>,
     pub name: ArgumentName,
@@ -208,7 +208,7 @@ pub struct ArgumentDescImpl {
     pub source: ArgSource,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum ArgSource {
     /// "Real" user-defined argument.
     User,
@@ -216,7 +216,7 @@ pub enum ArgSource {
     AutoHelp,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ArgumentNameImpl {
     pub short: Option<char>,
     pub long: Option<&'static str>,

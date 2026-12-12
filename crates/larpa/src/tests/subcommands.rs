@@ -534,7 +534,10 @@ fn help_subcommand() {
     }
 
     assert_eq!(Git::DESC.subcommands().len(), 3);
-    assert_eq!(Git::DESC.subcommands()[2].canonical_name(), "help");
+    assert_eq!(
+        Git::DESC.subcommands().nth(2).unwrap().canonical_name(),
+        "help"
+    );
 
     // `cmd help` behaves like `cmd --help`
     check_err::<Git>(
