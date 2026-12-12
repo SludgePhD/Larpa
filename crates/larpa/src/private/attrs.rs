@@ -556,12 +556,12 @@ pub mod field {
     ///     quiet: (),
     /// }
     ///
-    /// assert_eq!(MyCmd::from_iter(["my-cmd"]), MyCmd { verbosity: 0, quiet: () });
-    /// assert_eq!(MyCmd::from_iter(["my-cmd", "-v"]), MyCmd { verbosity: 1, quiet: () });
-    /// assert_eq!(MyCmd::from_iter(["my-cmd", "-q"]), MyCmd { verbosity: -1, quiet: () });
-    /// assert_eq!(MyCmd::from_iter(["my-cmd", "-vvv"]), MyCmd { verbosity: 3, quiet: () });
-    /// assert_eq!(MyCmd::from_iter(["my-cmd", "-vqv"]), MyCmd { verbosity: 1, quiet: () });
-    /// assert_eq!(MyCmd::from_iter(["my-cmd", "-qqqv"]), MyCmd { verbosity: -2, quiet: () });
+    /// assert_eq!(MyCmd::from_iter(["my-cmd"]).verbosity, 0);
+    /// assert_eq!(MyCmd::from_iter(["my-cmd", "-v"]).verbosity, 1);
+    /// assert_eq!(MyCmd::from_iter(["my-cmd", "-q"]).verbosity, -1);
+    /// assert_eq!(MyCmd::from_iter(["my-cmd", "-vvv"]).verbosity, 3);
+    /// assert_eq!(MyCmd::from_iter(["my-cmd", "-vqv"]).verbosity, 1);
+    /// assert_eq!(MyCmd::from_iter(["my-cmd", "-qvqv"]).verbosity, 0);
     /// ```
     ///
     /// Combine a `--pager` and `--no-pager` flag, and also detect absence of both (for automatic
@@ -579,11 +579,11 @@ pub mod field {
     ///     no_pager: (),
     /// }
     ///
-    /// assert_eq!(MyCmd::from_iter(["my-cmd"]), MyCmd { pager: None, no_pager: () });
-    /// assert_eq!(MyCmd::from_iter(["my-cmd", "--pager"]), MyCmd { pager: Some(true), no_pager: () });
-    /// assert_eq!(MyCmd::from_iter(["my-cmd", "--no-pager"]), MyCmd { pager: Some(false), no_pager: () });
-    /// assert_eq!(MyCmd::from_iter(["my-cmd", "--pager", "--no-pager"]), MyCmd { pager: Some(false), no_pager: () });
-    /// assert_eq!(MyCmd::from_iter(["my-cmd", "--no-pager", "--pager"]), MyCmd { pager: Some(true), no_pager: () });
+    /// assert_eq!(MyCmd::from_iter(["my-cmd"]).pager, None);
+    /// assert_eq!(MyCmd::from_iter(["my-cmd", "--pager"]).pager, Some(true));
+    /// assert_eq!(MyCmd::from_iter(["my-cmd", "--no-pager"]).pager, Some(false));
+    /// assert_eq!(MyCmd::from_iter(["my-cmd", "--pager", "--no-pager"]).pager, Some(false));
+    /// assert_eq!(MyCmd::from_iter(["my-cmd", "--no-pager", "--pager"]).pager, Some(true));
     /// ```
     pub const inverse_of: () = ();
 
