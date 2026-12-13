@@ -355,6 +355,55 @@ fn with_required_arg() {
 }
 
 #[test]
+fn with_positional() {
+    #[derive(Debug, PartialEq, Command)]
+    #[larpa(crate = "crate")]
+    struct Pos {
+        positional: u8,
+        #[larpa(subcommand)]
+        subcmd: Option<Subcmd>,
+    }
+
+    #[derive(Debug, PartialEq, Command)]
+    #[larpa(crate = "crate")]
+    enum Subcmd {
+        List,
+        Status,
+    }
+
+    assert_eq!(
+        Pos::from_iter(["cmd", "123"]),
+        Pos {
+            positional: 123,
+            subcmd: None,
+        }
+    );
+    assert_eq!(
+        Pos::from_iter(["cmd", "123", "list"]),
+        Pos {
+            positional: 123,
+            subcmd: Some(Subcmd::List),
+        }
+    );
+    check_err::<Pos>(
+        ["cmd", "list"],
+        expect![[r#"
+            <red>error</red>: invalid value '<i><b>list</b></i>' for argument `<yellow><i>POSITIONAL</i></yellow>`: invalid digit found in string
+
+            <b>usage</b>: <b>cmd</b> [--help] <u><b><POSITIONAL></b></u> [list|status|help]
+        "#]],
+    );
+    check_err::<Pos>(
+        ["cmd", "help"],
+        expect![[r#"
+            <red>error</red>: invalid value '<i><b>help</b></i>' for argument `<yellow><i>POSITIONAL</i></yellow>`: invalid digit found in string
+
+            <b>usage</b>: <b>cmd</b> [--help] <u><b><POSITIONAL></b></u> [list|status|help]
+        "#]],
+    );
+}
+
+#[test]
 fn default_discovery() {
     #[derive(Debug, PartialEq, Command)]
     #[larpa(crate = "crate", name = "larpa-test-cmd-without-subcommands")]
