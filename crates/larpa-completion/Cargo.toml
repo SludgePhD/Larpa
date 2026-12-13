@@ -1,0 +1,16 @@
+[package]
+name = "larpa-completion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation.workspace = true
+rust-version.workspace = true
+description = "Completion script generator"
+
+[dependencies]
+larpa.workspace = true
+minijinja = "3.1.0"
+
+[dev-dependencies]
+expect-test.workspace = true
