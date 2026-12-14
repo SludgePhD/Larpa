@@ -48,6 +48,7 @@ fn basic_args() {
     }
 
     snap::<Basic>(Shell::Fish, expect_file!["./snapshots/basic-args.fish"]);
+    snap::<Basic>(Shell::Bash, expect_file!["./snapshots/basic-args.bash"]);
 }
 
 #[test]
@@ -70,6 +71,7 @@ fn subcommands() {
     }
 
     snap::<Main>(Shell::Fish, expect_file!["./snapshots/subcommands.fish"]);
+    snap::<Main>(Shell::Bash, expect_file!["./snapshots/subcommands.bash"]);
 }
 
 #[test]
@@ -124,5 +126,9 @@ fn subcommands_with_args() {
     snap::<Tool>(
         Shell::Fish,
         expect_file!["./snapshots/subcommands-with-args.fish"],
+    );
+    snap::<Tool>(
+        Shell::Bash,
+        expect_file!["./snapshots/subcommands-with-args.bash"],
     );
 }

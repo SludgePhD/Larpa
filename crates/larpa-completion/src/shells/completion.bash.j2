@@ -1,0 +1,21 @@
+{#
+
+Bash completion template.
+
+#}
+
+{%- set at_subcmd = "_larpa_" ~ canonical_name ~ "_at_subcmd" %}
+{%- set complete_fn = "_larpa_comp_" ~ canonical_name %}
+
+{#- Escapes `text` for use in a single-quoted string '<text>' #}
+{% macro q(text) -%}
+{{ text | replace("'", "'\\''") | replace("\n", " ") }}
+{%- endmacro -%}
+
+function {{complete_fn}}()
+{
+
+}
+
+{# `-o default` falls back to filename completion if complete_fn doesn't output anything #}
+complete -o default -F {{complete_fn}} {{canonical_name}}

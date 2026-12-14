@@ -4,9 +4,9 @@
 //!
 //! - There is no support for dynamic completion. For example, there is no mechanism
 //!   for dynamically listing all valid branches in `git branch `.
-//! - The `fish` completions ignore positional arguments and handle subcommands
-//!   heuristically. As long as you don't use any positionals *before* subcommands,
-//!   this should not be a problem.
+//! - The completions handle subcommands heuristically. As long as you don't use any
+//!   positionals *before* subcommands, and the user doesn't use `--long cmd` where `cmd`
+//!   is also the name of a subcommand, this should not be a problem.
 //!
 //! [larpa]: https://github.com/SludgePhD/larpa
 
@@ -16,19 +16,23 @@ mod tests;
 use larpa::desc::{Arguments, CommandDesc, Subcommands};
 use minijinja::{Environment, Value, context, syntax::SyntaxConfig};
 
-const TEMPLATES: &[(&str, &str)] =
-    &[("completion.fish", include_str!("shells/completion.fish.j2"))];
+const TEMPLATES: &[(&str, &str)] = &[
+    ("completion.fish", include_str!("shells/completion.fish.j2")),
+    ("completion.bash", include_str!("shells/completion.bash.j2")),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Shell {
     Fish,
+    Bash,
 }
 
 impl Shell {
     fn template_name(self) -> &'static str {
         match self {
             Shell::Fish => "completion.fish",
+            Shell::Bash => "completion.bash",
         }
     }
 }
