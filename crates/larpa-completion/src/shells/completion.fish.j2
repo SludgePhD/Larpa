@@ -46,6 +46,11 @@ function {{at_subcmd}}
         set args $args[(math $i + 1)..]
         set argv $argv[2..]
     end
+    for arg in $args
+        if contains -- "$arg" {{ all_subcommands | map(attribute='canonical_name') | unique | join(' ') }}
+            return 1  # a different subcommand is being completed
+        end
+    end
     return 0  # all found
 end
 

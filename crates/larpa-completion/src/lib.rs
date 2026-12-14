@@ -1,3 +1,15 @@
+//! Completion script generator for [larpa].
+//!
+//! # Current Limitations
+//!
+//! - There is no support for dynamic completion. For example, there is no mechanism
+//!   for dynamically listing all valid branches in `git branch `.
+//! - The `fish` completions ignore positional arguments and handle subcommands
+//!   heuristically. As long as you don't use any positionals *before* subcommands,
+//!   this should not be a problem.
+//!
+//! [larpa]: https://github.com/SludgePhD/larpa
+
 #[cfg(test)]
 mod tests;
 

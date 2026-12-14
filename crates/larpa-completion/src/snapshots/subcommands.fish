@@ -9,6 +9,11 @@ function __larpa_subcmds_at_subcmd
         set args $args[(math $i + 1)..]
         set argv $argv[2..]
     end
+    for arg in $args
+        if contains -- "$arg" deep help nested sub1 sub2
+            return 1  # a different subcommand is being completed
+        end
+    end
     return 0  # all found
 end
 
