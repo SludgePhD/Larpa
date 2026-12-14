@@ -2,7 +2,9 @@
 
 complete -c basic -s f -l flag -d 'Flag'
 complete -c basic -s i -l inverse -d 'Un-Flag'
-complete -c basic -s g -l flag2 -d 'Flag 2'
-complete -c basic -l choices -r -fa 'first second' -d 'Choices'
+complete -c basic -s g -l flag2
+complete -c basic -l choices -r -d 'Choices' -fa 'first second'
 complete -c basic -s R -l required -r -d 'Required named argument'
+complete -c basic -r -d 'Required positional'
+complete -c basic -r -d 'Optional positional'
 complete -c basic -l help -d 'Print help information.'

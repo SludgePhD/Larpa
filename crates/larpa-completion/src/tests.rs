@@ -28,7 +28,7 @@ fn basic_args() {
         #[larpa(flag, name = ["-i", "--inverse"], inverse_of = "flag")]
         inv: (),
 
-        /// Flag 2
+        // (deliberately missing a doc comment)
         #[larpa(flag, name = ["-g", "--flag2"])]
         flag2: bool,
 

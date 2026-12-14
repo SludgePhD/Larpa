@@ -1,10 +1,8 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
-
 use larpa::desc::{Arguments, CommandDesc, Subcommands};
-use minijinja::{Environment, Value};
+use minijinja::{Environment, Value, context, syntax::SyntaxConfig};
 
 const TEMPLATES: &[(&str, &str)] =
     &[("completion.fish", include_str!("shells/completion.fish.j2"))];
@@ -24,75 +22,90 @@ impl Shell {
 }
 
 pub struct Generator {
-    desc: CommandDesc,
+    ctx: Value,
 }
 
 impl Generator {
     pub fn new(desc: CommandDesc) -> Self {
-        Self { desc }
+        let ctx = lower_command(&desc);
+        Self { ctx }
     }
 
     pub fn generate(&self, shell: Shell) -> String {
         let mut env = Environment::new();
+        env.set_syntax(
+            SyntaxConfig::builder()
+                .trim_blocks(true)
+                .lstrip_blocks(true)
+                .build()
+                .unwrap(),
+        );
+
         for (name, source) in TEMPLATES {
             env.add_template(name, source).unwrap();
         }
         let tpl = env.get_template(shell.template_name()).unwrap();
 
-        let ctx = lower_command(&self.desc);
-        tpl.render(ctx).unwrap()
+        tpl.render(&self.ctx).unwrap()
     }
 }
 
-type Context = HashMap<&'static str, Value>;
-
-fn lower_command(cmd: &CommandDesc) -> Context {
-    let mut ctx = Context::new();
-    ctx.insert("canonical_name", cmd.canonical_name().into());
-    ctx.insert("description", cmd.description().into());
-    ctx.insert("version", cmd.version().into());
-    ctx.insert("authors", cmd.authors().into());
-    ctx.insert("license", cmd.license().into());
-    ctx.insert("homepage", cmd.homepage().into());
-    ctx.insert("repository", cmd.repository().into());
-    ctx.insert("args", lower_args(cmd.args()).into());
-    ctx.insert("subcommands", lower_subcmds(cmd.subcommands()).into());
-    ctx.insert("command", ctx.clone().into());
-    ctx
+fn lower_command(cmd: &CommandDesc) -> Value {
+    let mut all_subcommands = Vec::new();
+    let subcommands = lower_subcmds(&[], cmd.subcommands(), &mut all_subcommands);
+    context! {
+        canonical_name => cmd.canonical_name(),
+        description => cmd.description(),
+        version => cmd.version(),
+        authors => cmd.authors(),
+        license => cmd.license(),
+        homepage => cmd.homepage(),
+        repository => cmd.repository(),
+        args => lower_args(cmd.args()),
+        subcommands,
+        all_subcommands,
+    }
 }
 
 fn lower_args(args: Arguments<'_>) -> Vec<Value> {
     args.map(|arg| {
-        let mut ctx = Context::new();
-        ctx.insert("is_positional", arg.is_positional().into());
-        ctx.insert("is_optional", arg.is_optional().into());
-        ctx.insert("is_repeating", arg.is_repeating().into());
-        ctx.insert("takes_value", arg.takes_value().into());
-        ctx.insert("name", arg.name().to_string().into());
-        ctx.insert("value_name", arg.value_name().into());
-        ctx.insert("description", arg.description().into());
-        ctx.insert("custom_default", arg.custom_default().into());
-        ctx.insert("short", arg.short().into());
-        ctx.insert("long", arg.long().into());
-        ctx.insert(
-            "choices",
-            arg.choices()
-                .map(|ch| ch.map(|s| s.to_string()).collect::<Vec<_>>())
-                .into(),
-        );
-        ctx.into()
+        context! {
+            is_positional => arg.is_positional(),
+            is_optional => arg.is_optional(),
+            is_repeating => arg.is_repeating(),
+            takes_value => arg.takes_value(),
+            name => arg.name().to_string(),
+            value_name => arg.value_name(),
+            description => arg.description(),
+            custom_default => arg.custom_default(),
+            short => arg.short(),
+            long => arg.long(),
+            choices => arg.choices().map(|ch| ch.map(|s| s.to_string()).collect::<Vec<_>>()),
+        }
     })
     .collect()
 }
 
-fn lower_subcmds(cmds: Subcommands<'_>) -> Vec<Value> {
-    cmds.map(|cmd| {
-        let mut ctx = Context::new();
-        ctx.insert("canonical_name", cmd.canonical_name().into());
-        ctx.insert("description", cmd.description().into());
-        ctx.insert("args", lower_args(cmd.args()).into());
-        ctx.insert("subcommands", lower_subcmds(cmd.subcommands()).into());
-        ctx.into()
-    })
-    .collect()
+/// Lowers `cmds`, returning them as a `Vec` and appending them and all their recursive child commands to `all`.
+fn lower_subcmds(chain: &[String], cmds: Subcommands<'_>, all: &mut Vec<Value>) -> Vec<Value> {
+    let mut out = Vec::new();
+    for cmd in cmds {
+        let mut chain = chain.to_vec();
+        chain.push(cmd.canonical_name().to_string());
+
+        let subcommands = lower_subcmds(&chain, cmd.subcommands(), all);
+
+        let lowered = context! {
+            // Each subcommand has a `chain` value, which is the list of subcommands
+            // that have to be invoked to get to this subcommand.
+            chain => &chain,
+            canonical_name => cmd.canonical_name(),
+            description => cmd.description(),
+            args => lower_args(cmd.args()),
+            subcommands => &subcommands,
+        };
+        out.push(lowered.clone());
+        all.push(lowered);
+    }
+    out
 }
