@@ -14,18 +14,52 @@
 mod tests;
 
 use larpa::desc::{Arguments, CommandDesc, Subcommands};
-use minijinja::{Environment, Value, context, syntax::SyntaxConfig};
+use minijinja::{Environment, State, Value, context, syntax::SyntaxConfig, value::Rest};
 
 const TEMPLATES: &[(&str, &str)] = &[
     ("completion.fish", include_str!("shells/completion.fish.j2")),
     ("completion.bash", include_str!("shells/completion.bash.j2")),
+    ("completion.zsh", include_str!("shells/completion.zsh.j2")),
 ];
+
+/// Filter that pipes the input through a user-defined macro.
+fn call_macro(
+    state: &mut State,
+    value: Value,
+    macro_name: &str,
+) -> Result<String, minijinja::Error> {
+    state.call_macro(macro_name, &[value])
+}
+
+/// Filter that applies a user-defined macro to each element of a list.
+fn map_macro(
+    state: &mut State,
+    values: Value,
+    macro_name: &str,
+    extra_args: Rest<Value>,
+) -> Result<Vec<Value>, minijinja::Error> {
+    let mut out = Vec::new();
+
+    for item in values.try_iter()? {
+        // First argument is the current list element.
+        // Remaining arguments are forwarded to the macro.
+        let mut args = Vec::with_capacity(1 + extra_args.len());
+        args.push(item);
+        args.extend(extra_args.iter().cloned());
+
+        let rendered = state.call_macro(macro_name, &args)?;
+        out.push(Value::from(rendered));
+    }
+
+    Ok(out)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Shell {
     Fish,
     Bash,
+    Zsh,
 }
 
 impl Shell {
@@ -33,6 +67,7 @@ impl Shell {
         match self {
             Shell::Fish => "completion.fish",
             Shell::Bash => "completion.bash",
+            Shell::Zsh => "completion.zsh",
         }
     }
 }
@@ -57,6 +92,8 @@ impl Generator {
                 .build()
                 .unwrap(),
         );
+        env.add_filter("call_macro", call_macro);
+        env.add_filter("map_macro", map_macro);
 
         for (name, source) in TEMPLATES {
             env.add_template(name, source).unwrap();

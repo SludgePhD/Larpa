@@ -7,9 +7,9 @@ Bash completion template.
 {%- set at_subcmd = "_larpa_" ~ canonical_name ~ "_at_subcmd" %}
 {%- set complete_fn = "_larpa_comp_" ~ canonical_name %}
 
-{#- Escapes `text` for use in a single-quoted string '<text>' #}
+{#- Escapes `text` for use in a dollar-quoted string $'<text>' #}
 {% macro q(text) -%}
-{{ text | replace("'", "'\\''") | replace("\n", " ") }}
+{{ text | replace("\\", "\\\\") | replace('"', '\\"') | replace("'", "\\'") | replace("\n", "\\n") }}
 {%- endmacro -%}
 
 {# Returns all named args of `args`, space-separated #}
@@ -36,7 +36,8 @@ Bash completion template.
         {# Generate a case like `-c)`, `--config)`, or `-c|--config)` #}
         {{ "-" ~ arg.short if arg.short }}{{ "|" if arg.short and arg.long }}{{ "--" ~ arg.long if arg.long }})
             {% if arg.choices %}
-            COMPREPLY=($(compgen -W '{{ q(arg.choices | join(" ")) }}' -- "$opt_value"))
+            {# Choices can contain spaces and quotes, so they are a bit hard to handle #}
+            mapfile -t COMPREPLY < <(compgen -W $'"{{ arg.choices | map_macro("q") | join('" "') }}"' -- "$opt_value")
             {% endif %}
             return
             ;;
@@ -45,7 +46,7 @@ Bash completion template.
 {% endif %}
     if [[ $cur == -* ]]; then
         {# If the completed word starts with `-`, complete all named args... #}
-        COMPREPLY=($(compgen -W '{{ q(named_args(args) | trim) }}' -- "$cur"))
+        COMPREPLY=($(compgen -W $'{{ q(named_args(args) | trim) }}' -- "$cur"))
         {% if long_value_opts %}
         {# Don't append a space after `--long=` #}
         [[ ${COMPREPLY[0]-} == *= ]] && compopt -o nospace
@@ -53,7 +54,7 @@ Bash completion template.
     {% if subcommands %}
     else
         {# ...otherwise, complete all subcommands #}
-        COMPREPLY=($(compgen -W '{{ q(subcommands | map(attribute='canonical_name') | join(' ')) }}' -- "$cur"))
+        COMPREPLY=($(compgen -W $'{{ q(subcommands | map(attribute='canonical_name') | join(' ')) }}' -- "$cur"))
     {% endif %}
     fi
 {%- endmacro -%}

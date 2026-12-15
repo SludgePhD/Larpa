@@ -1,91 +1,52 @@
-use expect_test::{ExpectFile, expect_file};
+use expect_test::expect_file;
 use larpa::Command;
 
 use crate::{Generator, Shell};
 
-fn snap<C: Command>(shell: Shell, expect: ExpectFile) {
-    let out = Generator::new(C::DESC).generate(shell);
-    expect.assert_eq(&out);
+const SHELLS: &[(&str, Shell)] = &[
+    ("fish", Shell::Fish),
+    ("bash", Shell::Bash),
+    ("zsh", Shell::Zsh),
+];
+
+fn snap<C: Command>(basename: &str) {
+    let g = Generator::new(C::DESC);
+    for (ext, sh) in SHELLS {
+        let expect = expect_file![format!("./snapshots/{basename}.{ext}")];
+        let out = g.generate(*sh);
+        expect.assert_eq(&out);
+    }
 }
 
 #[test]
-fn basic_args() {
-    /// Basic command with arguments
+fn args() {
+    // No subcommands, but positional args
     #[derive(Command)]
-    #[larpa(
-        no_generate_tests,
-        homepage = "https://example.com",
-        license = "License",
-        name = "basic"
-    )]
+    #[larpa(name = "args", no_generate_tests)]
     #[allow(unused)]
-    struct Basic {
-        /// Flag
-        #[larpa(flag, name = ["-f", "--flag"])]
-        flag: bool,
+    struct Args {
+        #[larpa(name = ["--mode", "-m"], choices = ["mode 1", "mode' \"2"])]
+        mode: String,
 
-        /// Un-Flag
-        #[larpa(flag, name = ["-i", "--inverse"], inverse_of = "flag")]
-        inv: (),
-
-        // (deliberately missing a doc comment)
-        #[larpa(flag, name = ["-g", "--flag2"])]
-        flag2: bool,
-
-        /// Choices
-        #[larpa(name = ["--choices"], choices = ["first", "second"], default = "first")]
-        choices: String,
-
-        /// Required named argument
-        #[larpa(name = ["-R", "--required"])]
-        required: String,
-
-        /// Required positional
-        mandatory: String,
-
-        /// Optional positional
-        positional: Option<String>,
+        #[larpa(choices = ["first choice", "second choice"])]
+        pos_choices: String,
     }
 
-    snap::<Basic>(Shell::Fish, expect_file!["./snapshots/basic-args.fish"]);
-    snap::<Basic>(Shell::Bash, expect_file!["./snapshots/basic-args.bash"]);
+    snap::<Args>("args");
 }
 
 #[test]
 fn subcommands() {
-    #[derive(Command)]
-    #[larpa(name = "subcmds")]
-    enum Main {
-        Sub1(Sub1),
-        Sub2,
-    }
-
-    #[derive(Command)]
-    enum Sub1 {
-        Nested(Nested),
-    }
-
-    #[derive(Command)]
-    enum Nested {
-        Deep,
-    }
-
-    snap::<Main>(Shell::Fish, expect_file!["./snapshots/subcommands.fish"]);
-    snap::<Main>(Shell::Bash, expect_file!["./snapshots/subcommands.bash"]);
-}
-
-#[test]
-fn subcommands_with_args() {
     /// Tool with subcommands.
     #[derive(Command)]
-    #[larpa(name = "tool", no_generate_tests)]
+    #[larpa(name = "subcommands", no_generate_tests)]
     #[allow(unused)]
-    struct Tool {
-        /// Configuration file.
+    struct Subcommands {
+        /// Configuration ([{'" file.
         #[larpa(name = ["-c", "--config"])]
         config: Option<String>,
 
-        /// Input file.
+        /// Input ([{'" file.
         input: String,
 
         #[larpa(subcommand)]
@@ -99,11 +60,14 @@ fn subcommands_with_args() {
         /// Manage remotes.
         Remote(Remote),
 
-        /// Check things.
+        /// Check ([{'" things.
         Check {
             /// Enable strict mode.
             #[larpa(flag, name = ["-s", "--strict"])]
             strict: bool,
+
+            #[larpa(flag, name = "-u")]
+            undocumented: bool,
         },
     }
 
@@ -118,17 +82,20 @@ fn subcommands_with_args() {
             protocol: String,
 
             /// Force the operation.
-            #[larpa(flag, name = "-f")]
+            #[larpa(flag, name = ["-f", "--force"])]
             force: bool,
+
+            /// Don't force
+            #[larpa(flag, name = "--unforce", inverse_of = "force")]
+            unforce: (),
+        },
+        // (undocumented)
+        Remove {
+            /// opt. positional
+            #[larpa(choices = ["remoteA", "remoteB"])]
+            remote: Option<String>,
         },
     }
 
-    snap::<Tool>(
-        Shell::Fish,
-        expect_file!["./snapshots/subcommands-with-args.fish"],
-    );
-    snap::<Tool>(
-        Shell::Bash,
-        expect_file!["./snapshots/subcommands-with-args.bash"],
-    );
+    snap::<Subcommands>("subcommands");
 }

@@ -8,7 +8,7 @@ Fish shell completion template.
 
 {#- Escapes `text` for use in a single-quoted string '<text>' #}
 {% macro q(text) -%}
-{{ text | replace("\\", "\\\\") | replace("'", "\\'") | replace("\n", " ") }}
+{{ text | replace("\\", "\\\\") | replace("'", "\\'") | replace('"', '\\"') | replace("\n", " ") }}
 {%- endmacro -%}
 
 {# Invokes `complete` for each argument #}
@@ -21,7 +21,7 @@ complete -c {{canonical_name}}
     {{- " -l " ~ arg.long if arg.long }}
     {{- " -r" if arg.takes_value }}
     {{- " -d '%s'" | format(q(arg.description)) if arg.description }}
-    {{- " -fa '%s'" | format(q(arg.choices | join(' '))) if arg.choices }}
+    {{- " -fa '\"%s\"'" | format(arg.choices | map_macro('q') | join('" "')) if arg.choices }}
 {% endfor %}
 {% endmacro -%}
 
