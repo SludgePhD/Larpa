@@ -1196,6 +1196,38 @@ mod tests {
     }
 
     #[test]
+    fn arg_names() {
+        assert_error(
+            quote! {
+                #[larpa(name = "-- ")]
+                long: u8,
+            },
+            expect!["long argument names must not contain whitespace"],
+        );
+        assert_error(
+            quote! {
+                #[larpa(name = "- ")]
+                long: u8,
+            },
+            expect!["short argument name must not be a whitespace character"],
+        );
+        assert_error(
+            quote! {
+                #[larpa(name = "--long\narg")]
+                long: u8,
+            },
+            expect!["long argument names must not contain whitespace"],
+        );
+        assert_error(
+            quote! {
+                #[larpa(name = "--")]
+                long: u8,
+            },
+            expect!["`--` is not allowed as an argument name"],
+        );
+    }
+
+    #[test]
     fn parse_fn() {
         let args = assert_ok(quote! {
             #[larpa(parse_fn = "my::parse")]

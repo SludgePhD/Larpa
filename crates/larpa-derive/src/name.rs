@@ -29,6 +29,7 @@ impl ArgNames {
     }
 }
 
+/// One of the entries in a `name = […]` array.
 pub enum ArgName {
     Short(char),
     Long(String),
@@ -40,10 +41,13 @@ impl FromStr for ArgName {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         if let Some(long) = s.strip_prefix("--") {
             if long.is_empty() {
-                return Err("`--` is not allowed as a long argument".into());
+                return Err("`--` is not allowed as an argument name".into());
             }
             if long.contains('=') {
                 return Err("long argument names must not contain `=`".into());
+            }
+            if long.contains(char::is_whitespace) {
+                return Err("long argument names must not contain whitespace".into());
             }
             Ok(Self::Long(long.into()))
         } else if let Some(short) = s.strip_prefix('-') {
@@ -51,6 +55,9 @@ impl FromStr for ArgName {
                 return Err("short argument name must consist of a single character".into());
             }
             let ch = short.chars().next().unwrap();
+            if ch.is_whitespace() {
+                return Err("short argument name must not be a whitespace character".into());
+            }
             Ok(Self::Short(ch))
         } else {
             Err("invalid argument name (format: `-s` or `--long`)".into())
