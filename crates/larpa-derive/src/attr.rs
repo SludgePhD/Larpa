@@ -251,7 +251,19 @@ impl Context {
                 })?;
                 let content;
                 bracketed!(content in input);
-                let choices = content.parse_terminated(|s| s.parse::<syn::LitStr>(), Token![,])?;
+                let choices = content.parse_terminated(
+                    |s| {
+                        let lit = s.parse::<syn::LitStr>()?;
+                        if lit.value().contains('\n') {
+                            return Err(syn::Error::new(
+                                lit.span(),
+                                "choices are not allowed to contain newlines",
+                            ));
+                        }
+                        Ok(lit)
+                    },
+                    Token![,],
+                )?;
                 if choices.is_empty() {
                     return Err(syn::Error::new(
                         key.span(),

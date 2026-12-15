@@ -1226,6 +1226,13 @@ mod tests {
             },
             expect!["`choices` cannot be used on flags"],
         );
+        assert_error(
+            quote! {
+                #[larpa(choices = ["too\nfast"])]
+                speed: String,
+            },
+            expect!["choices are not allowed to contain newlines"],
+        );
     }
 
     #[test]
