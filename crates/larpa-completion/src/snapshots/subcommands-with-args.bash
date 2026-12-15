@@ -30,14 +30,20 @@ function _larpa_comp_tool__remote__add()
 {
     local cur="$1"
     local prev="$2"
-    case "$prev" in
+    local opt="$prev" opt_value="$cur"
+    if [[ $cur == --*=* ]]; then
+        opt="${cur%%=*}"
+        opt_value="${cur#*=}"
+    fi
+    case "$opt" in
         -p|--protocol)
-            COMPREPLY=($(compgen -W 'ssh https' -- "$cur"))
+            COMPREPLY=($(compgen -W 'ssh https' -- "$opt_value"))
             return
             ;;
     esac
     if [[ $cur == -* ]]; then
-        COMPREPLY=($(compgen -W '-p --protocol -f --help' -- "$cur"))
+        COMPREPLY=($(compgen -W '-p --protocol= -f --help' -- "$cur"))
+        [[ ${COMPREPLY[0]-} == *= ]] && compopt -o nospace
     fi
 }
 
@@ -64,7 +70,17 @@ function _larpa_comp_tool__check()
 function _larpa_comp_tool()
 {
     local cur="${COMP_WORDS[COMP_CWORD]}"
-    local prev="${COMP_WORDS[COMP_CWORD-1]}"
+    local i=$COMP_CWORD
+    # reassemble `--option=value`, which bash splits into 3 separate COMP_WORDS
+    while (( i > 2 )) && [[ ${COMP_WORDS[i-1]} == "=" ]]; do
+        cur="${COMP_WORDS[i-2]-}=$cur"
+        (( i -= 2 ))
+    done
+    if [[ $cur == "=" && ${COMP_WORDS[i-1]-} == -* ]]; then
+        cur="${COMP_WORDS[i-1]}="
+        (( i -= 1 ))
+    fi
+    local prev="${COMP_WORDS[i-1]-}"
     COMPREPLY=()
 
     if _larpa_tool_at_subcmd remote add; then
@@ -85,13 +101,19 @@ function _larpa_comp_tool()
     if _larpa_tool_at_subcmd help; then
         return
     fi
-    case "$prev" in
+    local opt="$prev" opt_value="$cur"
+    if [[ $cur == --*=* ]]; then
+        opt="${cur%%=*}"
+        opt_value="${cur#*=}"
+    fi
+    case "$opt" in
         -c|--config)
             return
             ;;
     esac
     if [[ $cur == -* ]]; then
-        COMPREPLY=($(compgen -W '-c --config --help' -- "$cur"))
+        COMPREPLY=($(compgen -W '-c --config= --help' -- "$cur"))
+        [[ ${COMPREPLY[0]-} == *= ]] && compopt -o nospace
     else
         COMPREPLY=($(compgen -W 'remote check help' -- "$cur"))
     fi

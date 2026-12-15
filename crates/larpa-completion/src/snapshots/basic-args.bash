@@ -3,12 +3,27 @@
 function _larpa_comp_basic()
 {
     local cur="${COMP_WORDS[COMP_CWORD]}"
-    local prev="${COMP_WORDS[COMP_CWORD-1]}"
+    local i=$COMP_CWORD
+    # reassemble `--option=value`, which bash splits into 3 separate COMP_WORDS
+    while (( i > 2 )) && [[ ${COMP_WORDS[i-1]} == "=" ]]; do
+        cur="${COMP_WORDS[i-2]-}=$cur"
+        (( i -= 2 ))
+    done
+    if [[ $cur == "=" && ${COMP_WORDS[i-1]-} == -* ]]; then
+        cur="${COMP_WORDS[i-1]}="
+        (( i -= 1 ))
+    fi
+    local prev="${COMP_WORDS[i-1]-}"
     COMPREPLY=()
 
-    case "$prev" in
+    local opt="$prev" opt_value="$cur"
+    if [[ $cur == --*=* ]]; then
+        opt="${cur%%=*}"
+        opt_value="${cur#*=}"
+    fi
+    case "$opt" in
         --choices)
-            COMPREPLY=($(compgen -W 'first second' -- "$cur"))
+            COMPREPLY=($(compgen -W 'first second' -- "$opt_value"))
             return
             ;;
         -R|--required)
@@ -16,7 +31,8 @@ function _larpa_comp_basic()
             ;;
     esac
     if [[ $cur == -* ]]; then
-        COMPREPLY=($(compgen -W '-f --flag -i --inverse -g --flag2 --choices -R --required --help' -- "$cur"))
+        COMPREPLY=($(compgen -W '-f --flag -i --inverse -g --flag2 --choices= -R --required= --help' -- "$cur"))
+        [[ ${COMPREPLY[0]-} == *= ]] && compopt -o nospace
     fi
 }
 

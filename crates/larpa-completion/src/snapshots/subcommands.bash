@@ -69,7 +69,17 @@ function _larpa_comp_subcmds__sub2()
 function _larpa_comp_subcmds()
 {
     local cur="${COMP_WORDS[COMP_CWORD]}"
-    local prev="${COMP_WORDS[COMP_CWORD-1]}"
+    local i=$COMP_CWORD
+    # reassemble `--option=value`, which bash splits into 3 separate COMP_WORDS
+    while (( i > 2 )) && [[ ${COMP_WORDS[i-1]} == "=" ]]; do
+        cur="${COMP_WORDS[i-2]-}=$cur"
+        (( i -= 2 ))
+    done
+    if [[ $cur == "=" && ${COMP_WORDS[i-1]-} == -* ]]; then
+        cur="${COMP_WORDS[i-1]}="
+        (( i -= 1 ))
+    fi
+    local prev="${COMP_WORDS[i-1]-}"
     COMPREPLY=()
 
     if _larpa_subcmds_at_subcmd sub1 nested deep; then

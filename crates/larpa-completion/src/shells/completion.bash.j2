@@ -16,20 +16,27 @@ Bash completion template.
 {% macro named_args(args) -%}
 {%- for arg in args if not arg.is_positional -%}
 {{- " -" ~ arg.short if arg.short }}
-{{- " --" ~ arg.long if arg.long }}
+{{- " --%s%s" | format(arg.long, "=" if arg.takes_value else "") if arg.long }}
 {%- endfor -%}
 {%- endmacro -%}
 
 {# Emits the completion logic for a single command #}
 {% macro emit_body(args, subcommands) %}
 {%- set value_opts = args | rejectattr("is_positional") | selectattr("takes_value") | list %}
+{%- set long_value_opts = value_opts | selectattr("long") | list %}
 {% if value_opts %}
-    case "$prev" in
+    {# Normalize `--option=value` into option `--option` and value `value` #}
+    local opt="$prev" opt_value="$cur"
+    if [[ $cur == --*=* ]]; then
+        opt="${cur%%=*}"
+        opt_value="${cur#*=}"
+    fi
+    case "$opt" in
 {% for arg in value_opts %}
         {# Generate a case like `-c)`, `--config)`, or `-c|--config)` #}
         {{ "-" ~ arg.short if arg.short }}{{ "|" if arg.short and arg.long }}{{ "--" ~ arg.long if arg.long }})
             {% if arg.choices %}
-            COMPREPLY=($(compgen -W '{{ q(arg.choices | join(" ")) }}' -- "$cur"))
+            COMPREPLY=($(compgen -W '{{ q(arg.choices | join(" ")) }}' -- "$opt_value"))
             {% endif %}
             return
             ;;
@@ -39,6 +46,10 @@ Bash completion template.
     if [[ $cur == -* ]]; then
         {# If the completed word starts with `-`, complete all named args... #}
         COMPREPLY=($(compgen -W '{{ q(named_args(args) | trim) }}' -- "$cur"))
+        {% if long_value_opts %}
+        {# Don't append a space after `--long=` #}
+        [[ ${COMPREPLY[0]-} == *= ]] && compopt -o nospace
+        {% endif %}
     {% if subcommands %}
     else
         {# ...otherwise, complete all subcommands #}
@@ -93,7 +104,17 @@ function {{complete_fn}}__{{ cmd.chain | join('__') }}()
 function {{complete_fn}}()
 {
     local cur="${COMP_WORDS[COMP_CWORD]}"
-    local prev="${COMP_WORDS[COMP_CWORD-1]}"
+    local i=$COMP_CWORD
+    # reassemble `--option=value`, which bash splits into 3 separate COMP_WORDS
+    while (( i > 2 )) && [[ ${COMP_WORDS[i-1]} == "=" ]]; do
+        cur="${COMP_WORDS[i-2]-}=$cur"
+        (( i -= 2 ))
+    done
+    if [[ $cur == "=" && ${COMP_WORDS[i-1]-} == -* ]]; then
+        cur="${COMP_WORDS[i-1]}="
+        (( i -= 1 ))
+    fi
+    local prev="${COMP_WORDS[i-1]-}"
     COMPREPLY=()
 
 {% if subcommands %}
