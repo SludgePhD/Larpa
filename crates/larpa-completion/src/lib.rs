@@ -53,6 +53,7 @@ impl Generator {
             SyntaxConfig::builder()
                 .trim_blocks(true)
                 .lstrip_blocks(true)
+                .keep_trailing_newline(true)
                 .build()
                 .unwrap(),
         );
