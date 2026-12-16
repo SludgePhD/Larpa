@@ -13,6 +13,8 @@
 #[cfg(test)]
 mod tests;
 
+use std::{error::Error, fmt, str::FromStr};
+
 use larpa::desc::{Arguments, CommandDesc, Subcommands};
 use minijinja::{Environment, State, Value, context, syntax::SyntaxConfig, value::Rest};
 
@@ -72,17 +74,45 @@ impl Shell {
     }
 }
 
+impl fmt::Display for Shell {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Shell::Fish => "fish",
+            Shell::Bash => "bash",
+            Shell::Zsh => "zsh",
+        })
+    }
+}
+impl FromStr for Shell {
+    type Err = ParseError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "fish" => Ok(Self::Fish),
+            "bash" => Ok(Self::Bash),
+            "zsh" => Ok(Self::Zsh),
+            _ => Err(ParseError),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct ParseError;
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("invalid or unknown shell")
+    }
+}
+impl Error for ParseError {}
+
 pub struct Generator {
+    env: Environment<'static>,
     ctx: Value,
 }
 
 impl Generator {
     pub fn new(desc: CommandDesc) -> Self {
-        let ctx = lower_command(&desc);
-        Self { ctx }
-    }
-
-    pub fn generate(&self, shell: Shell) -> String {
         let mut env = Environment::new();
         env.set_syntax(
             SyntaxConfig::builder()
@@ -98,7 +128,13 @@ impl Generator {
         for (name, source) in TEMPLATES {
             env.add_template(name, source).unwrap();
         }
-        let tpl = env.get_template(shell.template_name()).unwrap();
+
+        let ctx = lower_command(&desc);
+        Self { env, ctx }
+    }
+
+    pub fn generate(&self, shell: Shell) -> String {
+        let tpl = self.env.get_template(shell.template_name()).unwrap();
 
         tpl.render(&self.ctx).unwrap()
     }
