@@ -6,8 +6,8 @@ function _args() {
     local curcontext="$curcontext"
     typeset -A opt_args
     _arguments -C -s -S \
-        '-m+:MODE:(mode\ 1 mode'\''\ "2)' \
-        '--mode=:MODE:(mode\ 1 mode'\''\ "2)' \
+        '-m+:MODE:(mode\ 1 mode\'\''\ \"2)' \
+        '--mode=:MODE:(mode\ 1 mode\'\''\ \"2)' \
         '--help[Print help information.]' \
         '1:POS_CHOICES:(first\ choice second\ choice)'
     return

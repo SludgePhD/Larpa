@@ -11,8 +11,7 @@ function _larpa_subcommands_at_subcmd() {
         w=("${(@)w[i+1,-1]}")
     done
     (( ${w[(I)(add|remove|help|remote|check)]} )) && return 1  # a different subcommand is being completed
-    words=("${(@)words[$((last + 1)),-1]}")
-    (( CURRENT -= last ))
+    _larpa_subcommands_trim="$last"
 }
 
 # subcommand suggestions
@@ -36,7 +35,10 @@ function _larpa_subcmds_subcommands__remote() {
 function _subcommands() {
     local curcontext="$curcontext"
     typeset -A opt_args
+    local -i _larpa_subcommands_trim
     if _larpa_subcommands_at_subcmd remote add; then
+        words=("${(@)words[$((_larpa_subcommands_trim + 1)),-1]}")
+        (( CURRENT -= _larpa_subcommands_trim ))
         _arguments -C -s -S \
             '-p+[Protocol to use.]:PROTOCOL:(ssh https)' \
             '--protocol=[Protocol to use.]:PROTOCOL:(ssh https)' \
@@ -47,21 +49,29 @@ function _subcommands() {
         return
     fi
     if _larpa_subcommands_at_subcmd remote remove; then
+        words=("${(@)words[$((_larpa_subcommands_trim + 1)),-1]}")
+        (( CURRENT -= _larpa_subcommands_trim ))
         _arguments -C -s -S \
             '--help[Print help information.]' \
             '1::opt. positional:(remoteA remoteB)'
         return
     fi
     if _larpa_subcommands_at_subcmd remote help; then
+        words=("${(@)words[$((_larpa_subcommands_trim + 1)),-1]}")
+        (( CURRENT -= _larpa_subcommands_trim ))
         return 1
     fi
     if _larpa_subcommands_at_subcmd remote; then
+        words=("${(@)words[$((_larpa_subcommands_trim + 1)),-1]}")
+        (( CURRENT -= _larpa_subcommands_trim ))
         _arguments -C -s -S \
             '--help[Print help information.]' \
             ':: :_larpa_subcmds_subcommands__remote'
         return
     fi
     if _larpa_subcommands_at_subcmd check; then
+        words=("${(@)words[$((_larpa_subcommands_trim + 1)),-1]}")
+        (( CURRENT -= _larpa_subcommands_trim ))
         _arguments -C -s -S \
             '-s[Enable strict mode.]' \
             '--strict[Enable strict mode.]' \
@@ -70,13 +80,15 @@ function _subcommands() {
         return
     fi
     if _larpa_subcommands_at_subcmd help; then
+        words=("${(@)words[$((_larpa_subcommands_trim + 1)),-1]}")
+        (( CURRENT -= _larpa_subcommands_trim ))
         return 1
     fi
     _arguments -C -s -S \
         '-c+[Configuration (\[{'\''" file.]:CONFIG:_default' \
         '--config=[Configuration (\[{'\''" file.]:CONFIG:_default' \
         '--help[Print help information.]' \
-        '1:Input (\[{'\''" file.:_alternative argument\:Input\ \(\[{'\''"\ file.\:_default subcommand\:subcommand\:_larpa_subcmds_subcommands' \
+        '1:Input (\[{'\''" file.: _alternative argument\:Input\ \(\[\{\'\''\"\ file.\:_default subcommand\:subcommand\:_larpa_subcmds_subcommands' \
         ':: :_larpa_subcmds_subcommands'
     return
 }

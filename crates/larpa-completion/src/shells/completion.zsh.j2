@@ -3,21 +3,27 @@
 {%- set at_subcmd = "_larpa_" ~ canonical_name ~ "_at_subcmd" %}
 {%- set entry_fn = "_" ~ canonical_name %}
 {%- set subcmds_fn = "_larpa_subcmds_" ~ canonical_name %}
+{%- set trim_var = "_larpa_" ~ canonical_name ~ "_trim" %}
 
-{#- Escapes `text` for use in a single-quoted zsh `_arguments` spec #}
-{% macro q(text) -%}
-{{ text | replace("\\", "\\\\") | replace("'", "'\\''") | replace("[", "\\[") | replace("]", "\\]") | replace(":", "\\:") | replace("$", "\\$") | replace("`", "\\`") | replace("\n", " ") }}
+{#- Escapes `text` for use inside a single-quoted zsh string literal #}
+{% macro shq(text) -%}
+{{ text | replace("'", "'\\''") }}
 {%- endmacro -%}
 
-{#- Escapes `text` for use as a value inside a zsh completion action #}
-{% macro qv(text) -%}
-{{ q(text) | replace("(", "\\(") | replace(")", "\\)") | replace(" ", "\\ ") }}
+{#- Escapes `text` for an `_arguments` spec field or `_describe` entry #}
+{% macro d(text) -%}
+{{ text | replace("\n", " ") | replace("\\", "\\\\") | replace("[", "\\[") | replace("]", "\\]") | replace(":", "\\:") | replace("$", "\\$") | replace("`", "\\`") }}
+{%- endmacro -%}
+
+{#- Escapes `text` for use as a word in zsh code evaluated from an action #}
+{% macro e(text) -%}
+{{ text | replace("\n", " ") | replace("\\", "\\\\") | replace("'", "\\'") | replace('"', "\\\"") | replace("\t", "\\\t") | replace(" ", "\\ ") | replace("$", "\\$") | replace("`", "\\`") | replace(":", "\\:") | replace("[", "\\[") | replace("]", "\\]") | replace("*", "\\*") | replace("?", "\\?") | replace("(", "\\(") | replace(")", "\\)") | replace("{", "\\{") | replace("}", "\\}") | replace("<", "\\<") | replace(">", "\\>") | replace("|", "\\|") | replace("&", "\\&") | replace(";", "\\;") | replace("!", "\\!") | replace("#", "\\#") | replace("~", "\\~") | replace("^", "\\^") | replace("=", "\\=") | replace("%", "\\%") }}
 {%- endmacro -%}
 
 {#- Returns the `_arguments` action that completes the value of `arg` #}
-{% macro action(arg, inline=false) -%}
+{% macro action(arg) -%}
 {%- if arg.choices -%}
-{{ "\\(" if inline else "(" }}{% for choice in arg.choices %}{{ "\\ " if inline and not loop.first else " " if not loop.first }}{{ qv(choice) }}{% endfor %}{{ "\\)" if inline else ")" }}
+({% for choice in arg.choices %}{{ " " if not loop.first }}{{ e(choice) }}{% endfor %})
 {%- else -%}
 _default
 {%- endif -%}
@@ -27,31 +33,31 @@ _default
 {% macro emit_body(args, subcommands, subcmds_fn) %}
 {% set specs %}
 {% for arg in args if not arg.is_positional %}
-{% set desc = "[" ~ q(arg.description) ~ "]" if arg.description else "" %}
-{% set value = ":" ~ q(arg.value_name or "value") ~ ":" ~ action(arg) if arg.takes_value else "" %}
+{% set desc = "[" ~ d(arg.description) ~ "]" if arg.description else "" %}
+{% set value = ":" ~ d(arg.value_name or "value") ~ ":" ~ action(arg) if arg.takes_value else "" %}
 {% if arg.short %}
-{{ "-" ~ arg.short ~ ("+" if arg.takes_value else "") ~ desc ~ value }}
+-{{ arg.short }}{{ "+" if arg.takes_value else "" }}{{ desc }}{{ value }}
 {% endif %}
 {% if arg.long %}
-{{ "--" ~ arg.long ~ ("=" if arg.takes_value else "") ~ desc ~ value }}
+--{{ arg.long }}{{ "=" if arg.takes_value else "" }}{{ desc }}{{ value }}
 {% endif %}
 {% endfor %}
 {% for arg in args | selectattr("is_positional") | list %}
 {% set desc = arg.description or arg.value_name or "" %}
-{% set act = "_alternative argument\\:" ~ qv(desc) ~ "\\:" ~ action(arg, true) ~ " subcommand\\:subcommand\\:" ~ subcmds_fn if subcommands else action(arg) %}
+{% set act = (" _alternative " ~ e("argument:" ~ desc ~ ":" ~ action(arg)) ~ " " ~ e("subcommand:subcommand:" ~ subcmds_fn)) if subcommands else action(arg) %}
 {% set index = "*" if arg.is_repeating else loop.index %}
 {% set sep = "::" if arg.is_optional and not arg.is_repeating else ":" %}
-{{ index ~ sep ~ q(desc) ~ ":" ~ act }}
+{{ index ~ sep ~ d(desc) ~ ":" ~ act }}
 {% endfor %}
 {% if subcommands %}
-{{ ":: :" ~ subcmds_fn }}
+:: :{{ subcmds_fn }}
 {% endif %}
 {% endset %}
 {% set specs = specs | trim | lines %}
 {% if specs %}
 _arguments -C -s -S \
 {% for spec in specs %}
-    '{{ spec }}'{{ " \\" if not loop.last }}
+    '{{ shq(spec) }}'{{ " \\" if not loop.last }}
 {% endfor %}
 return
 {% else %}
@@ -64,7 +70,8 @@ return 1
 function {{ fn }}() {
     local -a subcommands=(
 {% for sub in subcommands %}
-        '{{ q(sub.canonical_name) }}{{ ":" ~ q(sub.description) if sub.description }}'
+{% set entry = d(sub.canonical_name) ~ (":" ~ d(sub.description) if sub.description else "") %}
+        '{{ shq(entry) }}'
 {% endfor %}
     )
     _describe -t commands 'subcommand' subcommands "$@"
@@ -77,8 +84,8 @@ function {{ fn }}() {
 
 {% if subcommands %}
 {# {{ at_subcmd }} <sub> <nested> <...> #}
-{# Determines heuristically whether we are at the given (nested) subcommand. If so, trims #}
-{# `words` so `_arguments` treats the subcommand as the command word. #}
+{# Determines heuristically whether we are at the given (nested) subcommand. If so, sets #}
+{# `trim_var` so the caller can trim `words` and `CURRENT` to treat the subcommand as the command word. #}
 function {{ at_subcmd }}() {
     local -a w=("${(@)words[2,CURRENT-1]}")
     local sub i last=0
@@ -88,8 +95,7 @@ function {{ at_subcmd }}() {
         w=("${(@)w[i+1,-1]}")
     done
     (( ${w[(I)({{ all_subcommands | map(attribute='canonical_name') | unique | join('|') }})]} )) && return 1  # a different subcommand is being completed
-    words=("${(@)words[$((last + 1)),-1]}")
-    (( CURRENT -= last ))
+    {{ trim_var }}="$last"
 }
 
 # subcommand suggestions
@@ -107,9 +113,14 @@ function {{ entry_fn }}() {
     typeset -A opt_args
 {% endif %}
 {% if subcommands %}
+    local -i {{ trim_var }}
+{% endif %}
+{% if subcommands %}
 {% for cmd in all_subcommands %}
     {# Check for each subcommand and dispatch to its handler #}
     if {{ at_subcmd }} {{ cmd.chain | join(' ') }}; then
+        words=("${(@)words[$(({{ trim_var }} + 1)),-1]}")
+        (( CURRENT -= {{ trim_var }} ))
 {{ emit_body(cmd.args, cmd.subcommands, subcmds_fn ~ ("__" ~ cmd.chain | join("__") if cmd.subcommands else "")) | indent(8, true) }}
     fi
 {% endfor %}
