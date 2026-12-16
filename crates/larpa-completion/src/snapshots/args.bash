@@ -16,11 +16,13 @@ function _larpa_comp_args()
     local prev="${COMP_WORDS[i-1]-}"
     COMPREPLY=()
 
+    # normalize `--option=value` into option `--option` and value `value`
     local opt="$prev" opt_value="$cur"
     if [[ $cur == --*=* ]]; then
         opt="${cur%%=*}"
         opt_value="${cur#*=}"
     fi
+
     case "$opt" in
         -m|--mode)
             mapfile -t COMPREPLY < <(compgen -W $'"mode 1" "mode\' \"2"' -- "$opt_value")

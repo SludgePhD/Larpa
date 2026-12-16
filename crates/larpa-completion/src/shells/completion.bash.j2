@@ -25,12 +25,6 @@ Bash completion template.
 {%- set value_opts = args | rejectattr("is_positional") | selectattr("takes_value") | list %}
 {%- set long_value_opts = value_opts | selectattr("long") | list %}
 {% if value_opts %}
-    {# Normalize `--option=value` into option `--option` and value `value` #}
-    local opt="$prev" opt_value="$cur"
-    if [[ $cur == --*=* ]]; then
-        opt="${cur%%=*}"
-        opt_value="${cur#*=}"
-    fi
     case "$opt" in
 {% for arg in value_opts %}
         {# Generate a case like `-c)`, `--config)`, or `-c|--config)` #}
@@ -90,16 +84,6 @@ function {{at_subcmd}}()
     return 0  # all found
 }
 
-{% for cmd in all_subcommands if cmd.args %}
-{# Generate a completion function for each subcommand #}
-function {{complete_fn}}__{{ cmd.chain | join('__') }}()
-{
-    local cur="$1"
-    local prev="$2"
-{{ emit_body(cmd.args, cmd.subcommands) }}
-}
-
-{% endfor %}
 {% endif -%}
 
 function {{complete_fn}}()
@@ -118,12 +102,19 @@ function {{complete_fn}}()
     local prev="${COMP_WORDS[i-1]-}"
     COMPREPLY=()
 
+    # normalize `--option=value` into option `--option` and value `value`
+    local opt="$prev" opt_value="$cur"
+    if [[ $cur == --*=* ]]; then
+        opt="${cur%%=*}"
+        opt_value="${cur#*=}"
+    fi
+
 {% if subcommands %}
 {% for cmd in all_subcommands %}
     {# Check for each subcommand and dispatch to its handler #}
     if {{at_subcmd}} {{ cmd.chain | join(' ') }}; then
-        {% if cmd.args %} {#- Only generate/call the method if there are any args #}
-        {{complete_fn}}__{{ cmd.chain | join('__') }} "$cur" "$prev"
+        {% if cmd.args %}
+            {{- emit_body(cmd.args, cmd.subcommands) | indent(4, true) }}
         {% endif %}
         return
     fi

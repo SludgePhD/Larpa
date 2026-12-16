@@ -26,56 +26,6 @@ function _larpa_subcommands_at_subcmd()
     return 0  # all found
 }
 
-function _larpa_comp_subcommands__remote__add()
-{
-    local cur="$1"
-    local prev="$2"
-    local opt="$prev" opt_value="$cur"
-    if [[ $cur == --*=* ]]; then
-        opt="${cur%%=*}"
-        opt_value="${cur#*=}"
-    fi
-    case "$opt" in
-        -p|--protocol)
-            mapfile -t COMPREPLY < <(compgen -W $'"ssh" "https"' -- "$opt_value")
-            return
-            ;;
-    esac
-    if [[ $cur == -* ]]; then
-        COMPREPLY=($(compgen -W $'-p --protocol= -f --force --unforce --help' -- "$cur"))
-        [[ ${COMPREPLY[0]-} == *= ]] && compopt -o nospace
-    fi
-}
-
-function _larpa_comp_subcommands__remote__remove()
-{
-    local cur="$1"
-    local prev="$2"
-    if [[ $cur == -* ]]; then
-        COMPREPLY=($(compgen -W $'--help' -- "$cur"))
-    fi
-}
-
-function _larpa_comp_subcommands__remote()
-{
-    local cur="$1"
-    local prev="$2"
-    if [[ $cur == -* ]]; then
-        COMPREPLY=($(compgen -W $'--help' -- "$cur"))
-    else
-        COMPREPLY=($(compgen -W $'add remove help' -- "$cur"))
-    fi
-}
-
-function _larpa_comp_subcommands__check()
-{
-    local cur="$1"
-    local prev="$2"
-    if [[ $cur == -* ]]; then
-        COMPREPLY=($(compgen -W $'-s --strict -u --help' -- "$cur"))
-    fi
-}
-
 function _larpa_comp_subcommands()
 {
     local cur="${COMP_WORDS[COMP_CWORD]}"
@@ -92,32 +42,51 @@ function _larpa_comp_subcommands()
     local prev="${COMP_WORDS[i-1]-}"
     COMPREPLY=()
 
+    # normalize `--option=value` into option `--option` and value `value`
+    local opt="$prev" opt_value="$cur"
+    if [[ $cur == --*=* ]]; then
+        opt="${cur%%=*}"
+        opt_value="${cur#*=}"
+    fi
+
     if _larpa_subcommands_at_subcmd remote add; then
-        _larpa_comp_subcommands__remote__add "$cur" "$prev"
+        case "$opt" in
+            -p|--protocol)
+                mapfile -t COMPREPLY < <(compgen -W $'"ssh" "https"' -- "$opt_value")
+                return
+                ;;
+        esac
+        if [[ $cur == -* ]]; then
+            COMPREPLY=($(compgen -W $'-p --protocol= -f --force --unforce --help' -- "$cur"))
+            [[ ${COMPREPLY[0]-} == *= ]] && compopt -o nospace
+        fi
         return
     fi
     if _larpa_subcommands_at_subcmd remote remove; then
-        _larpa_comp_subcommands__remote__remove "$cur" "$prev"
+        if [[ $cur == -* ]]; then
+            COMPREPLY=($(compgen -W $'--help' -- "$cur"))
+        fi
         return
     fi
     if _larpa_subcommands_at_subcmd remote help; then
         return
     fi
     if _larpa_subcommands_at_subcmd remote; then
-        _larpa_comp_subcommands__remote "$cur" "$prev"
+        if [[ $cur == -* ]]; then
+            COMPREPLY=($(compgen -W $'--help' -- "$cur"))
+        else
+            COMPREPLY=($(compgen -W $'add remove help' -- "$cur"))
+        fi
         return
     fi
     if _larpa_subcommands_at_subcmd check; then
-        _larpa_comp_subcommands__check "$cur" "$prev"
+        if [[ $cur == -* ]]; then
+            COMPREPLY=($(compgen -W $'-s --strict -u --help' -- "$cur"))
+        fi
         return
     fi
     if _larpa_subcommands_at_subcmd help; then
         return
-    fi
-    local opt="$prev" opt_value="$cur"
-    if [[ $cur == --*=* ]]; then
-        opt="${cur%%=*}"
-        opt_value="${cur#*=}"
     fi
     case "$opt" in
         -c|--config)
