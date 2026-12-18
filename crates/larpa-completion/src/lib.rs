@@ -1,5 +1,95 @@
 //! Completion script generator for [larpa].
 //!
+//! # Integration
+//!
+//! This crate is designed to be integrated in one of two ways.
+//!
+//! ## Method 1: Development-Time Generation (recommended)
+//!
+//! This method generates completion files in a `#[test]`, and lets you check the generated files
+//! into your repository, ready to be packaged and installed.
+//!
+//! To do this, `larpa-completion` is added as a `[dev-dependency]`:
+//!
+//! ```toml
+//! [dev-dependencies]
+//! larpa-completion = "…"
+//! ```
+//!
+//! Then, in an integration test like `tests/completion.rs`:
+//!
+//! ```
+//! use larpa_completion::Generator;
+//! use larpa::Command;
+//! # #[derive(Command)] struct MyCommand;
+//!
+//! #[test]
+//! fn generate() {
+//!     Generator::new(MyCommand::DESC).update_dir_or_panic("completions/");
+//! }
+//! ```
+//!
+//! [`update_dir_or_panic`] will write the completion files and fail the test by panicking
+//! if any completions were modified.
+//! This way, developers are informed of the change when running tests locally,
+//! and CI will fail if completions are not in sync.
+//!
+//! Since checking generated files into git is often frowned upon, this added robustness hopefully
+//! alleviates some of the usual concerns with that approach.
+//!
+//! [`update_dir_or_panic`]: Generator::update_dir_or_panic
+//!
+//! ## Method 2: Runtime Generation
+//!
+//! This method typically involves adding a `my-cmd completion` subcommand or a `--completion`
+//! argument that accepts the name of the shell.
+//!
+//! To that end, the [`Shell`] type can be used as the argument value, and `larpa-completion` has
+//! to be added as a regular `[dependency]`.
+//!
+//! ```toml
+//! [dependencies]
+//! larpa-completion = "…"
+//! ```
+//!
+//! Integration into your command can then look something like this:
+//!
+//! ```no_run
+//! use larpa::Command;
+//! use larpa_completion::{Generator, Shell};
+//!
+//! #[derive(Command)]
+//! enum MyCmd {
+//!     Run,
+//!     Test,
+//!     Check,
+//!     Completion {
+//!         shell: Shell,
+//!     },
+//! }
+//!
+//! fn main() {
+//!     match MyCmd::from_args() {
+//!         MyCmd::Run | MyCmd::Test | MyCmd::Check => {
+//!             // command-specific handling goes here
+//!         }
+//!         MyCmd::Completion { shell } => {
+//!             let completion = Generator::new(MyCmd::DESC).generate(shell);
+//!             println!("{completion}");
+//!         }
+//!     }
+//! }
+//! ```
+//!
+//! This method matches the convention used by many *clap* applications, but requires the completion
+//! generator to be part of the program binary, increasing binary size.
+//!
+//! It also violates the "traditional" way shell completion scripts are treated on most
+//! Unix systems, where they are part of the package's static files and get installed
+//! alongside the binary by the package manager.
+//!
+//! Of course, you're free to implement both options in your program if you wish.
+//!
 //! # Current Limitations
 //!
 //! - There is no support for dynamic completion. For example, there is no mechanism
@@ -13,7 +103,7 @@
 #[cfg(test)]
 mod tests;
 
-use std::{error::Error, fmt, str::FromStr};
+use std::{error::Error, fmt, io, path::Path, str::FromStr};
 
 use larpa::desc::{Arguments, CommandDesc, Subcommands};
 use minijinja::{Environment, State, Value, context, syntax::SyntaxConfig, value::Rest};
@@ -56,6 +146,7 @@ fn map_macro(
     Ok(out)
 }
 
+/// A shell supported by the completion generator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Shell {
@@ -96,6 +187,7 @@ impl FromStr for Shell {
     }
 }
 
+/// Error returned by the [`FromStr`] implementation of [`Shell`].
 #[derive(Debug)]
 pub struct ParseError;
 
@@ -106,12 +198,14 @@ impl fmt::Display for ParseError {
 }
 impl Error for ParseError {}
 
+/// A shell completion script generator.
 pub struct Generator {
     env: Environment<'static>,
     ctx: Value,
 }
 
 impl Generator {
+    /// Creates a new generator for a [`CommandDesc`].
     pub fn new(desc: CommandDesc) -> Self {
         let mut env = Environment::new();
         env.set_syntax(
@@ -133,10 +227,43 @@ impl Generator {
         Self { env, ctx }
     }
 
+    /// Generates a completion script for a [`Shell`].
     pub fn generate(&self, shell: Shell) -> String {
         let tpl = self.env.get_template(shell.template_name()).unwrap();
 
         tpl.render(&self.ctx).unwrap()
+    }
+
+    /// Generate completions for all supported shells, and panic if any of them are changed.
+    ///
+    /// This is intended to be invoked from a `#[test]` function, and will fail the test to indicate
+    /// that the completions are not up to date.
+    /// Refer to the [crate documentation][crate] for advise on how to integrate this.
+    pub fn update_dir_or_panic<P: AsRef<Path>>(&self, dir: P) {
+        let dir = dir.as_ref();
+        let changed = self
+            .update_dir(dir)
+            .unwrap_or_else(|e| panic!("failed to update completions in `{}`: {e}", dir.display()));
+        if changed {
+            panic!(
+                "Shell completion files in `{}` have been updated.\n\
+                If you are running this locally, simply re-run the test and it will pass.\n\
+                If this failure is happening in CI, run the test locally and push the modified completions.",
+                dir.display(),
+            );
+        }
+    }
+
+    /// Generate completions for all supported shells, storing them in the given directory.
+    ///
+    /// Returns a `bool` indicating whether any of the completions have been changed by this
+    /// operation.
+    pub fn update_dir<P: AsRef<Path>>(&self, dir: P) -> io::Result<bool> {
+        self.update_dir_impl(dir.as_ref())
+    }
+
+    fn update_dir_impl(&self, _dir: &Path) -> io::Result<bool> {
+        todo!()
     }
 }
 
